@@ -16,6 +16,8 @@ const config: PlaywrightTestConfig = {
       : 'npm run build && ./run dc up -d db valkey ; npm run preview',
     port: 6173,
     reuseExistingServer: true,
+    // The startup command includes a production build, which exceeds Playwright's 60s default.
+    timeout: 180_000,
     env: {
       NODE_ENV: 'development',
       // Generate a random secret for local testing
