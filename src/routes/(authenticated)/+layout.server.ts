@@ -10,6 +10,7 @@ import { getUserTasks } from '$lib/projects/sse';
 import { QueueConnected } from '$lib/server/bullmq/queues';
 import { DatabaseReads } from '$lib/server/database';
 import { getSiteParam } from '$lib/site-params/server';
+import type { Whitelist } from '$lib/valibot';
 
 export const load: LayoutServerLoad = async (event) => {
   event.locals.security.requireAuthenticated();
@@ -30,7 +31,15 @@ export const load: LayoutServerLoad = async (event) => {
 
   const localDir = join(process.cwd(), 'languages');
 
-  const updatesAllowList = await getSiteParam('software-updates', 'allow-orgs');
+  // Only expose the orgs the user belongs to (super admins see every org)
+  const userOrgIds = new Set(organizations.map((o) => o.Id));
+  const restrictToUserOrgs = (allowList: Whitelist): Whitelist =>
+    allowList === 'all' ? 'all' : Array.from(new Set(allowList).intersection(userOrgIds));
+
+  const updatesAllowList = restrictToUserOrgs(await getSiteParam('software-updates', 'allow-orgs'));
+  const supportDataAllowList = restrictToUserOrgs(
+    await getSiteParam('users', 'org-show-support-agent')
+  );
 
   return {
     organizations,
@@ -48,8 +57,6 @@ export const load: LayoutServerLoad = async (event) => {
     l10nMap: await readLDML(localDir, locales),
     jobsAvailable: QueueConnected(),
     updatesAllowList,
-    anyAllowedForUpdates:
-      updatesAllowList === 'all' ||
-      !new Set(updatesAllowList).isDisjointFrom(new Set(organizations.map((o) => o.Id)))
+    supportDataAllowList
   };
 };
