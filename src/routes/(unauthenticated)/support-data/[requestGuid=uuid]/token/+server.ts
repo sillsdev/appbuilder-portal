@@ -1,7 +1,7 @@
 import { error, json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
 import { BuildEngine } from '$lib/server/build-engine-api';
-import { DatabaseReads, DatabaseWrites } from '$lib/server/database';
+import { DatabaseReads } from '$lib/server/database';
 
 export const POST: RequestHandler = async ({ params, locals, request }) => {
   const use = request.headers.get('Use');
@@ -24,13 +24,5 @@ export const POST: RequestHandler = async ({ params, locals, request }) => {
   );
   if (!res.ok) error(502, 'Could not get a token from BuildEngine');
 
-  const token = await res.json;
-  if (use === 'Upload') {
-    await DatabaseWrites.supportData.update({
-      where: { Id: params.requestGuid },
-      data: { DateUploaded: new Date() }
-    });
-  }
-
-  return json(token);
+  return json(await res.json);
 };
