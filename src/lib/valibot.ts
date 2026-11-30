@@ -114,6 +114,7 @@ export function resetValidity(form: HTMLFormElement) {
 }
 
 const whitelist = v.optional(v.union([v.array(idSchema), v.picklist(['all'])]), []);
+export type Whitelist = v.InferOutput<typeof whitelist>;
 
 export const SiteParamSchemas = {
   'software-updates': v.strictObject({

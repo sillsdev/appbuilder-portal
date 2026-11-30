@@ -1,14 +1,15 @@
 import type { Prisma } from '@prisma/client';
-import { fail } from '@sveltejs/kit';
+import { error, fail } from '@sveltejs/kit';
 import { superValidate } from 'sveltekit-superforms';
 import { valibot } from 'sveltekit-superforms/adapters';
 import * as v from 'valibot';
 import type { Actions, PageServerLoad } from './$types';
 import { DatabaseReads } from '$lib/server/database';
+import { getSiteParam } from '$lib/site-params/server';
 import {
+  SUPPORT_DATA_DISABLED_MESSAGE,
   filterSupportData,
-  getSupportDataAllowList,
-  requireSupportDataEnabled
+  isSupportDataEnabled
 } from '$lib/support-data/server';
 import { paginateSchema } from '$lib/valibot';
 
@@ -46,12 +47,12 @@ async function querySupportData(where: Prisma.SupportDataWhereInput, page: numbe
 export const load: PageServerLoad = async (event) => {
   const orgId = event.params.orgId ? Number(event.params.orgId) : undefined;
   event.locals.security.requireSupportDataAccess(orgId);
-  await requireSupportDataEnabled(event.locals.security, orgId);
   const security = event.locals.security;
-  const allowlist = await getSupportDataAllowList();
+  const allowlist = await getSiteParam('users', 'org-show-support-agent');
+  if (!isSupportDataEnabled(security, allowlist, orgId)) error(403, SUPPORT_DATA_DISABLED_MESSAGE);
 
   const [count, items] = await querySupportData(
-    filterSupportData(security, orgId, allowlist),
+    filterSupportData(security, allowlist, orgId),
     0,
     25
   );
@@ -76,13 +77,14 @@ export const actions: Actions = {
   page: async ({ request, locals, params }) => {
     const orgId = params.orgId ? Number(params.orgId) : undefined;
     locals.security.requireSupportDataAccess(orgId);
-    await requireSupportDataEnabled(locals.security, orgId);
-    const allowlist = await getSupportDataAllowList();
+    const allowlist = await getSiteParam('users', 'org-show-support-agent');
+    if (!isSupportDataEnabled(locals.security, allowlist, orgId))
+      error(403, SUPPORT_DATA_DISABLED_MESSAGE);
     const form = await superValidate(request, valibot(tableSchema));
     if (!form.valid) return fail(400, { form, ok: false });
 
     const [count, items] = await querySupportData(
-      filterSupportData(locals.security, orgId, allowlist),
+      filterSupportData(locals.security, allowlist, orgId),
       form.data.page.page,
       form.data.page.size
     );

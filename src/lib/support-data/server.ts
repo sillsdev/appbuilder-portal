@@ -1,42 +1,32 @@
 import type { Prisma } from '@prisma/client';
-import { error } from '@sveltejs/kit';
 import { RoleId } from '$lib/prisma';
-import { getSiteParam } from '$lib/site-params/server';
+import type { Whitelist } from '$lib/valibot';
 
-/** The orgs that have the support data feature enabled (same allow-list as the Support Agent role) */
-export function getSupportDataAllowList() {
-  return getSiteParam('users', 'org-show-support-agent');
-}
+/** Message for the 403 error thrown when support data is not enabled for an org */
+export const SUPPORT_DATA_DISABLED_MESSAGE = 'Support data is not enabled for this organization';
 
-/** Throws a 403 if support data is not enabled for the org (or, with no org, for any org the user belongs to).
+/** Whether support data is enabled for the org (or, with no org, for any org the user belongs to).
  *
- * Super admins are exempt.
+ * Super admins are always enabled. Callers should throw a 403 (with `SUPPORT_DATA_DISABLED_MESSAGE`) when this is false.
  * @param sec Security object
+ * @param allowlist orgs with support data enabled (`getSiteParam('users', 'org-show-support-agent')`)
  * @param orgId Id of specific organization
  */
-export async function requireSupportDataEnabled(sec: Security, orgId?: number) {
-  if (sec.isSuperAdmin) return;
-  const allowlist = await getSupportDataAllowList();
-  if (allowlist === 'all') return;
-  const enabled =
-    orgId !== undefined
-      ? allowlist.includes(orgId)
-      : sec.organizationMemberships.some((id) => allowlist.includes(id));
-  if (!enabled) error(403, 'Support data is not enabled for this organization');
+export function isSupportDataEnabled(sec: Security, allowlist: Whitelist, orgId?: number) {
+  if (sec.isSuperAdmin || allowlist === 'all') return true;
+  return orgId !== undefined
+    ? allowlist.includes(orgId)
+    : sec.organizationMemberships.some((id) => allowlist.includes(id));
 }
 
 /** returns a Prisma filter for the support data requests that a user can see
  *
  * DOES NOT CHECK IF USER HAS ACCESS TO A SPECIFIC ORG (this needs to be checked externally with the security object)
  * @param sec Security object
- * @param orgId Id of specific organization
  * @param allowlist orgs with support data enabled; non-super-admins only see requests from these orgs
+ * @param orgId Id of specific organization
  */
-export function filterSupportData(
-  sec: Security,
-  orgId?: number,
-  allowlist: number[] | 'all' = 'all'
-) {
+export function filterSupportData(sec: Security, allowlist: Whitelist, orgId?: number) {
   return {
     OrganizationId: orgId,
     ...(sec.isSuperAdmin
@@ -62,7 +52,7 @@ export function filterSupportData(
  * @param allowlist orgs with support data enabled; only these orgs are included (for everyone, including super admins)
  * @param orgId Id of specific organization
  */
-export function filterSupportDataOrgs(sec: Security, allowlist: number[] | 'all', orgId?: number) {
+export function filterSupportDataOrgs(sec: Security, allowlist: Whitelist, orgId?: number) {
   return {
     Id: orgId ?? (allowlist !== 'all' ? { in: allowlist } : undefined),
     ...(sec.isSuperAdmin

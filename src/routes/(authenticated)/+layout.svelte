@@ -227,7 +227,7 @@
                     {m.sidebar_orgSettings()}
                   </a>
                 </li>
-                {#if data.updatesAllowList && (data.updatesAllowList === 'all' || ($orgActive ? data.updatesAllowList.includes($orgActive) : data.anyAllowedForUpdates))}
+                {#if data.updatesAllowList && (data.updatesAllowList === 'all' || ($orgActive ? data.updatesAllowList.includes($orgActive) : data.updatesAllowList.length > 0))}
                   <li>
                     <a
                       class="rounded-none"
@@ -241,7 +241,7 @@
                   </li>
                 {/if}
               {/if}
-              {#if isSuperAdmin(data.session.user.roles) || (data.supportDataAllowList && (data.supportDataAllowList === 'all' || ($orgActive ? data.supportDataAllowList.includes($orgActive) : data.anyAllowedForSupportData)) && ($orgActive ? isAdminForOrg($orgActive, data.session.user.roles) || hasRoleForOrg($orgActive, RoleId.SupportAgent, data.session.user.roles) : isAdminForAny(data.session.user.roles) || hasRoleForAny(RoleId.SupportAgent, data.session.user.roles)))}
+              {#if isSuperAdmin(data.session.user.roles) || ((data.supportDataAllowList === 'all' || ($orgActive ? data.supportDataAllowList.includes($orgActive) : data.supportDataAllowList.length > 0)) && ($orgActive ? isAdminForOrg($orgActive, data.session.user.roles) || hasRoleForOrg($orgActive, RoleId.SupportAgent, data.session.user.roles) : isAdminForAny(data.session.user.roles) || hasRoleForAny(RoleId.SupportAgent, data.session.user.roles)))}
                 <li>
                   <a
                     class="rounded-none"
