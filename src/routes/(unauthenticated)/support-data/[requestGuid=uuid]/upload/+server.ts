@@ -12,8 +12,8 @@ export const POST: RequestHandler = async ({ params, locals }) => {
   if (!supportData) error(404, 'Support request not found');
 
   if (!supportData.DateUploaded) {
-    await DatabaseWrites.supportData.update({
-      where: { Id: params.requestGuid },
+    await DatabaseWrites.supportData.updateMany({
+      where: { Id: params.requestGuid, DateUploaded: null },
       data: { DateUploaded: new Date() }
     });
   }

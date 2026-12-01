@@ -8,7 +8,7 @@ vi.mock('$lib/server/database', () => ({
   },
   DatabaseWrites: {
     supportData: {
-      update: vi.fn()
+      updateMany: vi.fn()
     }
   }
 }));
@@ -39,7 +39,7 @@ describe('POST /support-data/[requestGuid]/upload', () => {
       Id: requestGuid,
       DateUploaded: null
     } as never);
-    vi.mocked(DatabaseWrites.supportData.update).mockResolvedValue({} as never);
+    vi.mocked(DatabaseWrites.supportData.updateMany).mockResolvedValue({ count: 1 } as never);
     const event = createEvent();
 
     const response = await POST(event as never);
@@ -49,10 +49,22 @@ describe('POST /support-data/[requestGuid]/upload', () => {
       where: { Id: requestGuid },
       select: { Id: true, DateUploaded: true }
     });
-    expect(DatabaseWrites.supportData.update).toHaveBeenCalledWith({
-      where: { Id: requestGuid },
+    expect(DatabaseWrites.supportData.updateMany).toHaveBeenCalledWith({
+      where: { Id: requestGuid, DateUploaded: null },
       data: { DateUploaded: expect.any(Date) }
     });
+    expect(response.status).toBe(204);
+  });
+
+  it('succeeds when another request has already recorded the upload time', async () => {
+    vi.mocked(DatabaseReads.supportData.findUnique).mockResolvedValue({
+      Id: requestGuid,
+      DateUploaded: null
+    } as never);
+    vi.mocked(DatabaseWrites.supportData.updateMany).mockResolvedValue({ count: 0 } as never);
+
+    const response = await POST(createEvent() as never);
+
     expect(response.status).toBe(204);
   });
 
@@ -60,7 +72,7 @@ describe('POST /support-data/[requestGuid]/upload', () => {
     vi.mocked(DatabaseReads.supportData.findUnique).mockResolvedValue(null);
 
     await expect(POST(createEvent() as never)).rejects.toMatchObject({ status: 404 });
-    expect(DatabaseWrites.supportData.update).not.toHaveBeenCalled();
+    expect(DatabaseWrites.supportData.updateMany).not.toHaveBeenCalled();
   });
 
   it('does not replace an existing upload timestamp', async () => {
@@ -72,7 +84,7 @@ describe('POST /support-data/[requestGuid]/upload', () => {
 
     const response = await POST(createEvent() as never);
 
-    expect(DatabaseWrites.supportData.update).not.toHaveBeenCalled();
+    expect(DatabaseWrites.supportData.updateMany).not.toHaveBeenCalled();
     expect(response.status).toBe(204);
   });
 
