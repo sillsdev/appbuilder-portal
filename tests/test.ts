@@ -36,7 +36,7 @@ test.describe('Create a Test Project', () => {
     // type 'eng' into LanguageCodeTypeahead
     const typeaheadInput = page.getByPlaceholder('Language Code');
     await expect(typeaheadInput).toBeVisible();
-    await page.waitForLoadState('networkidle');
+    await expect(typeaheadInput).toHaveAttribute('data-typeahead-ready', 'true');
     await typeaheadInput.focus();
     await expect(typeaheadInput).toBeFocused();
     await typeaheadInput.fill('eng');
