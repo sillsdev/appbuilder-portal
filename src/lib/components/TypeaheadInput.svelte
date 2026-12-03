@@ -1,4 +1,5 @@
 <script lang="ts" generics="T">
+  import { onMount } from 'svelte';
   import type { Snippet } from 'svelte';
   import type { ClassValue, HTMLInputAttributes } from 'svelte/elements';
   import IconContainer from '../icons/IconContainer.svelte';
@@ -6,6 +7,12 @@
 
   let selectedIndex = $state(-1);
   let inputFocused = $state(false);
+  let typeaheadReady = $state(false);
+
+  onMount(() => {
+    typeaheadReady = true;
+  });
+
   interface Props {
     inputElProps?: HTMLInputAttributes;
     class?: { default?: ClassValue; dropdown?: ClassValue };
@@ -78,6 +85,7 @@
       onblur={() => (inputFocused = false)}
       bind:this={inputElement}
       {...inputElProps}
+      data-typeahead-ready={typeaheadReady ? 'true' : 'false'}
     />
   </label>
   {@render custom?.()}

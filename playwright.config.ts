@@ -1,11 +1,9 @@
+import 'dotenv/config';
 import type { PlaywrightTestConfig } from '@playwright/test';
 import { randomBytes } from 'crypto';
 
-const signingSecret = randomBytes(32).toString('hex');
-
-if (!process.env.AUTH0_SECRET) {
-  process.env.AUTH0_SECRET = signingSecret;
-}
+const signingSecret = process.env.AUTH0_SECRET || randomBytes(32).toString('hex');
+process.env.AUTH0_SECRET = signingSecret;
 
 const config: PlaywrightTestConfig = {
   webServer: {

@@ -36,8 +36,7 @@ test.describe('Create a Test Project', () => {
     // type 'eng' into LanguageCodeTypeahead
     const typeaheadInput = page.getByPlaceholder('Language Code');
     await expect(typeaheadInput).toBeVisible();
-    // wait a small amount of time for event handlers to be added to typeaheadInput
-    await page.waitForTimeout(200);
+    await expect(typeaheadInput).toHaveAttribute('data-typeahead-ready', 'true');
     await typeaheadInput.focus();
     await expect(typeaheadInput).toBeFocused();
     await typeaheadInput.fill('eng');
@@ -99,6 +98,7 @@ test.describe('Create a Test Project', () => {
     const alt = await context.newPage();
     await alt.goto(page.url());
     await expect(alt.getByRole('heading', { name: projectName })).toBeVisible();
+    await expect(alt.getByText(/Archived/)).toBeHidden();
     // find action menu and archive project
     const actMenu = page
       .getByRole('group')
@@ -110,12 +110,13 @@ test.describe('Create a Test Project', () => {
     await archive.click();
     await expect(actMenu.getByText('Reactivate')).toBeVisible();
     await expect(archive).toBeHidden();
-    // test that change was made on alternate page
+    // wait for the update to reach the alternate page before checking its menu
+    await expect(alt.getByText(/Archived/)).toBeVisible();
     const act2 = alt
-      .getByRole('group')
+      .locator('details.dropdown')
       .filter({ hasText: /(Archive|Reactivate)/ })
       .first();
-    await act2.click();
+    await act2.locator('summary').click();
     await expect(act2.getByText('Archive')).toBeHidden();
     await expect(act2.getByText('Reactivate')).toBeVisible();
     await alt.close();
