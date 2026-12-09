@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { JobProgress } from 'bullmq';
+  import type { JobProgress, JobState } from 'bullmq';
   import { superForm } from 'sveltekit-superforms';
   import type { ActionData, PageData } from './$types';
   import { JobType, QueueName } from '$lib/bullmq';
@@ -20,7 +20,7 @@
 
   type Job = {
     name: string;
-    status: string;
+    status: JobState | 'unknown';
     data: Record<string, unknown>;
     started?: number;
     progress: JobProgress;
@@ -60,7 +60,7 @@
   });
 </script>
 
-<h3 class="pl-4">{m.admin_nav_params()}</h3>
+<h3 class="pl-4">{m.sidebar_jobAdministration()}</h3>
 
 <form class="m-4" method="post" action="" use:enhance>
   <LabeledFormInput key="admin_queue">
@@ -90,7 +90,11 @@
       class="btn-warning"
       key="common_cancel"
       formaction="?/cancel"
-      disabled={!currentJob || currentJob.data['type'] !== JobType.System_RefreshLangTags}
+      disabled={!hasResults ||
+        !currentJob ||
+        currentJob.data['type'] !== JobType.System_RefreshLangTags ||
+        currentJob.status === 'completed' ||
+        currentJob.status === 'failed'}
     />
   </div>
 </form>

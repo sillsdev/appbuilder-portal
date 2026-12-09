@@ -77,7 +77,7 @@ export async function refreshLangTags(
 
       const res = await fetchWithLog('https://ldml.api.sil.org/langtags.json', log, { signal });
 
-      if (res.ok) {
+      if (res?.ok) {
         const langtags = ((await res.json()) as unknown[])
           .map((tag) => {
             const parsed = v.safeParse(langtagSchema, tag);
@@ -86,7 +86,7 @@ export async function refreshLangTags(
           })
           .filter((lang) => lang && !lang.tag.startsWith('_'));
 
-        await writeFile(langtagsPath, stringify(langtags), { signal });
+        await writeFile(langtagsPath, stringify(langtags));
 
         job.log(`langtags written to ${langtagsPath}`);
 
@@ -94,7 +94,7 @@ export async function refreshLangTags(
 
         job.log(`Downloaded all supported languages\n${sectionDelim}`);
       } else {
-        job.log(`Fetch failed for langtags.json with status ${res.status}`);
+        job.log(`Fetch failed for langtags.json with status ${res?.status}`);
       }
     }
     job.updateProgress(55);
@@ -152,7 +152,7 @@ async function fetchWithLog(url: string, logger: Logger, fetchInit: RequestInit 
     logger(
       `${fetchInit?.method ?? 'GET'} ${url}\n\\=> timed out after ${((Date.now() - start) / 1000).toFixed(2)}s`
     );
-    return new Response(null, { status: 504, statusText: 'Request Timed Out' });
+    return null;
   }
 }
 
@@ -181,13 +181,13 @@ async function shouldUpdate(
           headers: new Headers()
         };
       });
-      if (res.status === 304 || res.status >= 400) {
+      if (!res || res.status === 304 || res.status >= 400) {
         // HTTP 304 Not Modified
         // HTTP 400+ Client error
         // HTTP 500+ Server error
         return {
           shouldUpdate: false,
-          status: res.status + ' ' + res.statusText
+          status: res ? res.status + ' ' + res.statusText : 'null'
         };
       }
       logger(`Local LastModified: ${localLastModified.valueOf()} (${localLastModified})`);
@@ -258,7 +258,7 @@ async function getLDML<Locale extends string>(
 
       const res = await fetchWithLog(endpoint + '?inc[0]=localeDisplayNames', logger, { signal });
 
-      if (res.ok) {
+      if (res?.ok) {
         const parser = new XMLParser({
           ignoreAttributes: false,
           attributeNamePrefix: '@_'
@@ -288,12 +288,12 @@ async function getLDML<Locale extends string>(
         }
         update['revid'] = revid;
 
-        await writeFile(finalName, stringify(output), { signal });
-        await writeFile(revIdFileName, revid, { signal });
+        await writeFile(finalName, stringify(output));
+        await writeFile(revIdFileName, revid);
 
         logger(`Localized language names for ${lang} written to ${finalName}`);
       } else {
-        logger(`Fetch failed for ${lang} with status ${res.status}`);
+        logger(`Fetch failed for ${lang} with status ${res?.status}`);
       }
     } else {
       logger(`Skipping ${lang}\n${sectionDelim}`);

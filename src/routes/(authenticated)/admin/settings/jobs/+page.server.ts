@@ -3,7 +3,7 @@ import { superValidate } from 'sveltekit-superforms';
 import { valibot } from 'sveltekit-superforms/adapters';
 import * as v from 'valibot';
 import type { Actions, PageServerLoad } from './$types';
-import { QueueName } from '$lib/bullmq';
+import { JobType, QueueName } from '$lib/bullmq';
 import { getQueues } from '$lib/server/bullmq';
 import { allWorkers } from '$lib/server/bullmq/BullMQ';
 import { requiredString } from '$lib/valibot';
@@ -62,6 +62,10 @@ export const actions = {
 
     if (!(queue && job && worker?.worker)) {
       return fail(404, { form, ok: false });
+    }
+
+    if (job.data['type'] !== JobType.System_RefreshLangTags) {
+      return fail(400, { form, ok: false });
     }
 
     const cancelled = worker.worker.cancelJob(
