@@ -199,12 +199,6 @@ export class SystemStartup<J extends BullMQ.StartupJob> extends BullWorker<J> {
     super(BullMQ.QueueName.System_Startup);
     const startupJobs = [
       [
-        'Refresh LangTags (Startup)',
-        {
-          type: BullMQ.JobType.System_RefreshLangTags
-        }
-      ],
-      [
         'Migrate Features (Startup)',
         {
           type: BullMQ.JobType.System_Migrate
@@ -214,6 +208,12 @@ export class SystemStartup<J extends BullMQ.StartupJob> extends BullWorker<J> {
         'Check System Statuses (Startup)',
         {
           type: BullMQ.JobType.System_CheckEngineStatuses
+        }
+      ],
+      [
+        'Refresh LangTags (Startup)',
+        {
+          type: BullMQ.JobType.System_RefreshLangTags
         }
       ]
     ] as const;
