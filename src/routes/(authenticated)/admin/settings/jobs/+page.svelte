@@ -106,7 +106,7 @@
     fields={[
       { key: 'buildEngines_status', value: `${currentJob.status} (${currentJob.progress}%)` },
       {
-        key: 'org_useDefaultBuildEngine',
+        key: 'project_createdOn',
         value: getRelativeTimeValue(
           currentJob.started !== undefined ? new Date(currentJob.started) : null
         )
