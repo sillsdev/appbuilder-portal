@@ -12,7 +12,10 @@ import { locales as defaultLocales } from '$lib/paraglide/runtime';
 
 const sectionDelim = '********************';
 
-export async function refreshLangTags(job: Job<BullMQ.System.RefreshLangTags>): Promise<unknown> {
+export async function refreshLangTags(
+  job: Job<BullMQ.System.RefreshLangTags>,
+  signal: AbortSignal | undefined
+): Promise<unknown> {
   const localDir = join(process.cwd(), 'languages');
   const googlePlayDir = join(localDir, 'google-play');
   if (!existsSync(localDir)) {
@@ -59,7 +62,8 @@ export async function refreshLangTags(job: Job<BullMQ.System.RefreshLangTags>): 
     const shouldUpdateLangtags = await shouldUpdate(
       langtagsPath,
       'https://ldml.api.sil.org/langtags.json',
-      log
+      log,
+      { signal }
     );
 
     ret['langtags'] = shouldUpdateLangtags;
@@ -71,7 +75,7 @@ export async function refreshLangTags(job: Job<BullMQ.System.RefreshLangTags>): 
     if (shouldUpdateLangtags.shouldUpdate) {
       job.log(`${sectionDelim}\nDownloading all supported languages...`);
 
-      const res = await fetchWithLog('https://ldml.api.sil.org/langtags.json', log);
+      const res = await fetchWithLog('https://ldml.api.sil.org/langtags.json', log, { signal });
 
       if (res.ok) {
         const langtags = ((await res.json()) as unknown[])
@@ -82,7 +86,7 @@ export async function refreshLangTags(job: Job<BullMQ.System.RefreshLangTags>): 
           })
           .filter((lang) => lang && !lang.tag.startsWith('_'));
 
-        await writeFile(langtagsPath, stringify(langtags));
+        await writeFile(langtagsPath, stringify(langtags), { signal });
 
         job.log(`langtags written to ${langtagsPath}`);
 
@@ -97,7 +101,7 @@ export async function refreshLangTags(job: Job<BullMQ.System.RefreshLangTags>): 
 
     ret['default'] = {};
     for (const locale of defaultLocales) {
-      ret['default'][locale] = await getLDML(localDir, locale, log, true);
+      ret['default'][locale] = await getLDML(localDir, locale, log, signal, true);
     }
 
     job.updateProgress(65);
@@ -107,7 +111,14 @@ export async function refreshLangTags(job: Job<BullMQ.System.RefreshLangTags>): 
 
     ret['google-play'] = {};
     for (const locale of includeBasic) {
-      ret['google-play'][locale] = await getLDML(googlePlayDir, locale, log, false, includeBasic);
+      ret['google-play'][locale] = await getLDML(
+        googlePlayDir,
+        locale,
+        log,
+        signal,
+        false,
+        includeBasic
+      );
     }
 
     job.updateProgress(100);
@@ -120,18 +131,36 @@ export async function refreshLangTags(job: Job<BullMQ.System.RefreshLangTags>): 
 
 type Logger = (msg: string) => void;
 
-async function fetchWithLog(url: string, logger: Logger, fetchInit?: RequestInit) {
-  const res = await fetch(url, fetchInit);
-  logger(`${fetchInit?.method ?? 'GET'} ${url}\n\\=> ${res.status} ${res.statusText}`);
-  return res;
+// timeout after 10s
+const UPDATE_TIMEOUT_MS = 10_000;
+
+async function fetchWithLog(url: string, logger: Logger, fetchInit: RequestInit = {}) {
+  const start = Date.now();
+  try {
+    const res = await fetch(url, {
+      ...fetchInit,
+      signal: AbortSignal.any([
+        AbortSignal.timeout(UPDATE_TIMEOUT_MS),
+        ...(fetchInit.signal ? [fetchInit.signal] : [])
+      ])
+    });
+    logger(
+      `${fetchInit?.method ?? 'GET'} ${url}\n\\=> ${res.status} ${res.statusText} in ${((Date.now() - start) / 1000).toFixed(2)}s`
+    );
+    return res;
+  } catch {
+    logger(
+      `${fetchInit?.method ?? 'GET'} ${url}\n\\=> timed out after ${((Date.now() - start) / 1000).toFixed(2)}s`
+    );
+    return new Response(null, { status: 504, statusText: 'Request Timed Out' });
+  }
 }
 
-// timeout after 15s
-const UPDATE_TIMEOUT_MS = 15_000;
 async function shouldUpdate(
   localPath: string,
   remotePath: string,
-  logger: Logger
+  logger: Logger,
+  fetchInit: RequestInit = {}
 ): Promise<
   | { shouldUpdate: false; status: string }
   | { shouldUpdate: true }
@@ -142,9 +171,9 @@ async function shouldUpdate(
     try {
       const localLastModified = new Date((await stat(localPath)).mtimeMs);
       const res = await fetchWithLog(remotePath, logger, {
+        ...fetchInit,
         method: 'HEAD',
-        headers: { 'If-Modified-Since': localLastModified.toUTCString() },
-        signal: AbortSignal.timeout(UPDATE_TIMEOUT_MS)
+        headers: { 'If-Modified-Since': localLastModified.toUTCString() }
       }).catch((e) => {
         return {
           status: 500,
@@ -190,6 +219,7 @@ async function getLDML<Locale extends string>(
   localDir: string,
   lang: string,
   logger: Logger,
+  signal: AbortSignal | undefined,
   includeTerritories: boolean,
   locales?: Readonly<Locale[]>
 ) {
@@ -213,8 +243,8 @@ async function getLDML<Locale extends string>(
   } = { shouldUpdate: true };
   try {
     if (existsSync(revIdFileName)) {
-      revid = (await readFile(revIdFileName)).toString();
-      update = await shouldUpdate(finalName, endpoint + '?revid=' + revid, logger);
+      revid = (await readFile(revIdFileName, { signal })).toString();
+      update = await shouldUpdate(finalName, endpoint + '?revid=' + revid, logger, { signal });
     } else {
       logger(`${revIdFileName} does not exist`);
     }
@@ -226,7 +256,7 @@ async function getLDML<Locale extends string>(
     if (update.shouldUpdate || !revid) {
       logger(`Downloading ldml data for ${lang}...`);
 
-      const res = await fetchWithLog(endpoint + '?inc[0]=localeDisplayNames', logger);
+      const res = await fetchWithLog(endpoint + '?inc[0]=localeDisplayNames', logger, { signal });
 
       if (res.ok) {
         const parser = new XMLParser({
@@ -258,8 +288,8 @@ async function getLDML<Locale extends string>(
         }
         update['revid'] = revid;
 
-        await writeFile(finalName, stringify(output));
-        await writeFile(revIdFileName, revid);
+        await writeFile(finalName, stringify(output), { signal });
+        await writeFile(revIdFileName, revid, { signal });
 
         logger(`Localized language names for ${lang} written to ${finalName}`);
       } else {
