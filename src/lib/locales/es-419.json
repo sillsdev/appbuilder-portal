@@ -519,6 +519,8 @@
   "admin_nav_stores": "Tiendas",
   "admin_nav_buildEngines": "Build Engine Statuses",
   "admin_nav_params": "Site Parameters",
+  "admin_queue": "Queue",
+  "admin_jobId": " Job ID",
   "flowDefs_title": "Definiciones de flujo de trabajo",
   "flowDefs_name": "Nombre de la definición del flujo de trabajo",
   "flowDefs_properties": "Propiedades",
