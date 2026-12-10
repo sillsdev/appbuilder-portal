@@ -7,13 +7,9 @@ import type { Actions, PageServerLoad } from './$types';
 import { RoleId } from '$lib/prisma';
 import { ProductActionType } from '$lib/products';
 import { doProductAction } from '$lib/products/server';
-import {
-  bulkProjectActionSchema,
-  projectSearchSchema,
-  projectSelect,
-  pruneProjects
-} from '$lib/projects';
-import { doProjectAction, projectFilter } from '$lib/projects/server';
+import { bulkProjectActionSchema, projectSearchSchema, pruneProjects } from '$lib/projects';
+import { doProjectAction, findProjectsPage, projectFilter } from '$lib/projects/server';
+import { parseProjectSort, projectSortCookie, serializeProjectSort } from '$lib/projects/sort';
 import { QueueConnected } from '$lib/server/bullmq/queues';
 import { DatabaseReads } from '$lib/server/database';
 import { getSiteParam } from '$lib/site-params/server';
@@ -104,7 +100,7 @@ const filter = ((filter: string, orgIds?: number[], userId?: number) => {
   }
 }) satisfies (filter: string, orgIds?: number[], userId?: number) => Prisma.ProjectsWhereInput;
 
-export const load = (async ({ params, locals }) => {
+export const load = (async ({ params, locals, cookies }) => {
   locals.security.requireAuthenticated();
   let orgIds: number[] | undefined = undefined;
   if (params.orgId) {
@@ -115,17 +111,12 @@ export const load = (async ({ params, locals }) => {
     orgIds = locals.security.organizationMemberships;
   }
 
-  const projects = await DatabaseReads.projects.findMany({
-    where: whereStatements(params.filter, locals.security, orgIds),
-    select: projectSelect,
-    take: 10,
-    orderBy: [
-      {
-        Name: 'asc'
-      },
-      { Id: 'asc' }
-    ]
-  });
+  const { sort, sortDir } = parseProjectSort(cookies.get(projectSortCookie));
+  const page = { page: 0, size: 10 };
+  const { projects, count } = await findProjectsPage(
+    whereStatements(params.filter, locals.security, orgIds),
+    { sort, sortDir, page }
+  );
 
   const updatesAllowList = await getSiteParam('software-updates', 'allow-orgs');
 
@@ -133,16 +124,13 @@ export const load = (async ({ params, locals }) => {
     projects: pruneProjects(projects),
     pageForm: await superValidate(
       {
-        page: {
-          page: 0,
-          size: 10
-        }
+        page,
+        sort,
+        sortDir
       },
       valibot(projectSearchSchema)
     ),
-    count: await DatabaseReads.projects.count({
-      where: whereStatements(params.filter, locals.security, orgIds)
-    }),
+    count,
     appTypes: await DatabaseReads.applicationTypes.findMany(),
     actionForm: await superValidate(valibot(bulkProjectActionSchema)),
     productForm: await superValidate(valibot(bulkProductActionSchema)),
@@ -173,7 +161,7 @@ export const load = (async ({ params, locals }) => {
 }) satisfies PageServerLoad;
 
 export const actions: Actions = {
-  page: async function ({ params, request, locals }) {
+  page: async function ({ params, request, locals, cookies }) {
     locals.security.requireAuthenticated();
     let orgIds: number[] | undefined = undefined;
     if (params.orgId) {
@@ -194,20 +182,14 @@ export const actions: Actions = {
       ...whereStatements(params.filter, locals.security, orgIds)
     };
 
-    const projects = await DatabaseReads.projects.findMany({
-      where,
-      select: projectSelect,
-      skip: form.data.page.size * form.data.page.page,
-      take: form.data.page.size,
-      orderBy: [
-        {
-          Name: 'asc'
-        },
-        { Id: 'asc' }
-      ]
-    });
+    const { projects, count } = await findProjectsPage(where, form.data);
 
-    const count = await DatabaseReads.projects.count({ where: where });
+    // remember the chosen sort for later visits
+    cookies.set(projectSortCookie, serializeProjectSort(form.data.sort, form.data.sortDir), {
+      path: '/',
+      maxAge: 60 * 60 * 24 * 365,
+      sameSite: 'lax'
+    });
 
     return { form, ok: true, query: { data: pruneProjects(projects), count } };
   },

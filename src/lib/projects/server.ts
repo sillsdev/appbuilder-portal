@@ -1,6 +1,17 @@
 import type { Prisma } from '@prisma/client';
 import { ProjectActionString, ProjectActionType, RoleId } from '$lib/prisma';
-import { type ProjectForAction, type ProjectSearch, canClaimProject } from '$lib/projects';
+import {
+  type ProjectForAction,
+  type ProjectSearch,
+  canClaimProject,
+  projectSelect
+} from '$lib/projects';
+import {
+  type ProjectSortField,
+  type SortDirection,
+  isProductSortField,
+  sortProjectsByProducts
+} from '$lib/projects/sort';
 import { BullMQ, getQueues } from '$lib/server/bullmq';
 import { DatabaseReads, DatabaseWrites } from '$lib/server/database';
 import { isAdminForOrg } from '$lib/utils/roles';
@@ -87,6 +98,95 @@ export function projectFilter(args: ProjectSearch) {
       }
     ]
   } satisfies Prisma.ProjectsWhereInput;
+}
+
+function projectOrderBy(
+  sort: ProjectSortField,
+  dir: SortDirection
+): Prisma.ProjectsOrderByWithRelationInput[] {
+  const tieBreak: Prisma.ProjectsOrderByWithRelationInput[] = [{ Name: 'asc' }, { Id: 'asc' }];
+  switch (sort) {
+    case 'language':
+      return [{ Language: dir }, ...tieBreak];
+    case 'owner':
+      return [{ Owner: { Name: dir } }, ...tieBreak];
+    case 'group':
+      return [{ Group: { Name: dir } }, ...tieBreak];
+    case 'dateActive':
+      return [{ DateActive: { sort: dir, nulls: 'last' } }, ...tieBreak];
+    case 'dateUpdated':
+      return [{ DateUpdated: { sort: dir, nulls: 'last' } }, ...tieBreak];
+    default:
+      return [{ Name: dir }, { Id: dir }];
+  }
+}
+
+/**
+ * Fetch one page of projects matching `where`, in the requested order.
+ *
+ * Build date and AppBuilder version belong to products, so the database can't order projects
+ * by them. For those, fetch a light row for every matching project, sort in code, then fetch
+ * full details for only the requested page.
+ */
+export async function findProjectsPage(
+  where: Prisma.ProjectsWhereInput,
+  {
+    sort,
+    sortDir,
+    page
+  }: { sort: ProjectSortField; sortDir: SortDirection; page: { page: number; size: number } }
+) {
+  const skip = page.size * page.page;
+  const count = await DatabaseReads.projects.count({ where });
+
+  if (!isProductSortField(sort)) {
+    const projects = await DatabaseReads.projects.findMany({
+      where,
+      select: projectSelect,
+      skip,
+      take: page.size,
+      orderBy: projectOrderBy(sort, sortDir)
+    });
+    return { projects, count };
+  }
+
+  const rows = await DatabaseReads.projects.findMany({
+    where,
+    select: {
+      Id: true,
+      Name: true,
+      Products: {
+        select: {
+          DateBuilt: true,
+          ProductBuilds: {
+            select: { AppBuilderVersion: true },
+            orderBy: { DateCreated: 'desc' },
+            take: 1
+          }
+        }
+      }
+    }
+  });
+  const ids = sortProjectsByProducts(
+    rows.map((r) => ({
+      Id: r.Id,
+      Name: r.Name,
+      Products: r.Products.map((p) => ({
+        DateBuilt: p.DateBuilt,
+        AppBuilderVersion: p.ProductBuilds.at(0)?.AppBuilderVersion ?? null
+      }))
+    })),
+    sort as 'dateBuilt' | 'appBuilderVersion',
+    sortDir
+  ).slice(skip, skip + page.size);
+
+  const found = await DatabaseReads.projects.findMany({
+    where: { Id: { in: ids } },
+    select: projectSelect
+  });
+  const byId = new Map(found.map((p) => [p.Id, p]));
+  const projects = ids.flatMap((id) => byId.get(id) ?? []);
+  return { projects, count };
 }
 
 export function verifyCanCreateProject(user: Security, orgId: number): boolean {

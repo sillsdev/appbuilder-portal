@@ -21,6 +21,7 @@
   import ProjectActionMenu from '$lib/projects/components/ProjectActionMenu.svelte';
   import ProjectCard from '$lib/projects/components/ProjectCard.svelte';
   import ProjectFilterSelector from '$lib/projects/components/ProjectFilterSelector.svelte';
+  import ProjectSortSelector from '$lib/projects/components/ProjectSortSelector.svelte';
   import { orgActive } from '$lib/stores';
   import { toast } from '$lib/utils';
   import { selectGotoFromOrg, setOrgFromParams } from '$lib/utils/goto-org';
@@ -202,6 +203,15 @@
       <div
         class="flex flex-row flex-wrap md:flex-nowrap place-content-end items-center mx-4 gap-1 {mobileSizing}"
       >
+        <ProjectSortSelector
+          sort={$pageForm.sort}
+          sortDir={$pageForm.sortDir}
+          onchange={(sort, sortDir) => {
+            // one store update, so onChange submits once; restart at the first page
+            pageForm.update((f) => ({ ...f, sort, sortDir, page: { ...f.page, page: 0 } }));
+          }}
+          class={{ dropdown: 'md:w-auto!' }}
+        />
         <AppTypeSelector
           types={data.appTypes}
           bind:value={$pageForm.appType}
@@ -427,9 +437,9 @@
     </div>
   {/if}
   {#if projects.length > 0}
-    {@const locale = getLocale()}
     <div class="w-full relative p-4">
-      {#each projects.toSorted((a, b) => byName(a, b, locale)) as project}
+      <!-- already sorted by the server -->
+      {#each projects as project}
         <ProjectCard
           {project}
           search={$pageForm.search}
