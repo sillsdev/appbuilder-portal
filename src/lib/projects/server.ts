@@ -180,8 +180,9 @@ export async function findProjectsPage(
     sortDir
   ).slice(skip, skip + page.size);
 
+  // re-apply the access/filter predicate: a project may have changed since the rows were read
   const found = await DatabaseReads.projects.findMany({
-    where: { Id: { in: ids } },
+    where: { AND: [where, { Id: { in: ids } }] },
     select: projectSelect
   });
   const byId = new Map(found.map((p) => [p.Id, p]));
