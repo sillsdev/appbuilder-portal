@@ -88,6 +88,8 @@
               onkeydown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
+                  // the enclosing form submits on Enter; the selection already does that
+                  e.stopPropagation();
                   select(field);
                 }
               }}
@@ -107,6 +109,11 @@
     title={current.label}
     aria-label={current.label}
     onclick={() => onchange(sort, sortDir === 'asc' ? 'desc' : 'asc')}
+    onkeydown={(e) => {
+      // keep Enter from also submitting the enclosing form with the old direction;
+      // the native click still fires and applies the change
+      if (e.key === 'Enter') e.stopPropagation();
+    }}
   >
     <IconContainer icon={current.icon} width={20} />
   </button>
