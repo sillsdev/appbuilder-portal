@@ -109,7 +109,8 @@ function projectOrderBy(
     case 'language':
       return [{ Language: dir }, ...tieBreak];
     case 'owner':
-      return [{ Owner: { Name: dir } }, ...tieBreak];
+      // Users.Name is nullable; Postgres puts NULLs first when descending
+      return [{ Owner: { Name: { sort: dir, nulls: 'last' } } }, ...tieBreak];
     case 'group':
       return [{ Group: { Name: dir } }, ...tieBreak];
     case 'dateActive':
