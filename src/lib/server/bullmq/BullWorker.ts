@@ -218,8 +218,19 @@ export class SystemStartup<J extends BullMQ.StartupJob> extends BullWorker<J> {
       ]
     ] as const;
     if (!building) {
-      getQueues()
-        .SystemStartup.drain(true)
+      const queue = getQueues().SystemStartup;
+      const worker = this.worker;
+      const ts = new Date().toISOString();
+      queue
+        .drain(true)
+        .then(() => queue.getActive())
+        .then((active) =>
+          Promise.allSettled(
+            active
+              .filter((j) => j.data['type'] === BullMQ.JobType.System_RefreshLangTags && j.id)
+              .map((j) => worker?.cancelJob(j.id!, `New Startup Initiated ${ts}`))
+          )
+        )
         .then(() => {
           this.jobsLeft = startupJobs.length;
           startupJobs.forEach(([name, data]) => {

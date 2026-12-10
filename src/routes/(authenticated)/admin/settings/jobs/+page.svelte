@@ -44,6 +44,7 @@
                 'success',
                 m.models_updateSuccess({ name: `${form.data.queue} #${form.data.jobId}` })
               );
+              currentJob = null;
             } else {
               toast('error', m.errors_generic({ errorMessage: '' }));
             }
@@ -53,8 +54,10 @@
         } else {
           currentJob = null;
         }
-      } else {
+      } else if (result.status === 404) {
         currentJob = null;
+      } else {
+        toast('error', m.errors_generic({ errorMessage: '' }));
       }
     }
   });
@@ -104,7 +107,10 @@
     class="min-h-64"
     title={currentJob.name}
     fields={[
-      { key: 'buildEngines_status', value: `${currentJob.status} (${currentJob.progress}%)` },
+      {
+        key: 'buildEngines_status',
+        value: `${currentJob.status} (${JSON.stringify(currentJob.progress)}${isNaN(Number(currentJob.progress)) ? '' : '%'})`
+      },
       {
         key: 'project_createdOn',
         value: getRelativeTimeValue(
@@ -117,5 +123,5 @@
     <textarea readonly={true} class="textarea w-full min-h-48">{JSON.stringify(currentJob.data, null, 4)}</textarea>
   </DataDisplayBox>
 {:else if hasResults}
-  No Job was found matching the parameters provided.
+  {m.common_noResults()}
 {/if}

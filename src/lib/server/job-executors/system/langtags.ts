@@ -51,8 +51,6 @@ export async function refreshLangTags(
       __thresholdMS: lastUpdatedMS + thirtyDaysMS,
       __startDateMS: startDateMS
     };
-  } else {
-    await writeFile(lastUpdatedPath, String(startDateMS));
   }
   try {
     job.log(sectionDelim);
@@ -101,6 +99,7 @@ export async function refreshLangTags(
 
     ret['default'] = {};
     for (const locale of defaultLocales) {
+      if (signal?.aborted) break;
       ret['default'][locale] = await getLDML(localDir, locale, log, signal, true);
     }
 
@@ -111,6 +110,7 @@ export async function refreshLangTags(
 
     ret['google-play'] = {};
     for (const locale of includeBasic) {
+      if (signal?.aborted) break;
       ret['google-play'][locale] = await getLDML(
         googlePlayDir,
         locale,
@@ -119,6 +119,10 @@ export async function refreshLangTags(
         false,
         includeBasic
       );
+    }
+
+    if (!signal?.aborted) {
+      await writeFile(lastUpdatedPath, String(Date.now()));
     }
 
     job.updateProgress(100);
@@ -131,28 +135,30 @@ export async function refreshLangTags(
 
 type Logger = (msg: string) => void;
 
-// timeout after 10s
-const UPDATE_TIMEOUT_MS = 10_000;
+// timeout after 15s
+const UPDATE_TIMEOUT_MS = 15_000;
 
 async function fetchWithLog(url: string, logger: Logger, fetchInit: RequestInit = {}) {
   const start = Date.now();
+  const timeout = AbortSignal.timeout(UPDATE_TIMEOUT_MS);
   try {
     const res = await fetch(url, {
       ...fetchInit,
-      signal: AbortSignal.any([
-        AbortSignal.timeout(UPDATE_TIMEOUT_MS),
-        ...(fetchInit.signal ? [fetchInit.signal] : [])
-      ])
+      signal: AbortSignal.any([timeout, ...(fetchInit.signal ? [fetchInit.signal] : [])])
     });
     logger(
       `${fetchInit?.method ?? 'GET'} ${url}\n\\=> ${res.status} ${res.statusText} in ${((Date.now() - start) / 1000).toFixed(2)}s`
     );
     return res;
-  } catch {
-    logger(
-      `${fetchInit?.method ?? 'GET'} ${url}\n\\=> timed out after ${((Date.now() - start) / 1000).toFixed(2)}s`
-    );
-    return null;
+  } catch (e) {
+    if (timeout.aborted) {
+      logger(
+        `${fetchInit?.method ?? 'GET'} ${url}\n\\=> timed out after ${((Date.now() - start) / 1000).toFixed(2)}s`
+      );
+      return null;
+    }
+
+    throw e;
   }
 }
 
@@ -187,7 +193,7 @@ async function shouldUpdate(
         // HTTP 500+ Server error
         return {
           shouldUpdate: false,
-          status: res ? res.status + ' ' + res.statusText : 'null'
+          status: res ? res.status + ' ' + res.statusText : 'fetch timed out'
         };
       }
       logger(`Local LastModified: ${localLastModified.valueOf()} (${localLastModified})`);
@@ -288,8 +294,10 @@ async function getLDML<Locale extends string>(
         }
         update['revid'] = revid;
 
-        await writeFile(finalName, stringify(output));
-        await writeFile(revIdFileName, revid);
+        if (!signal?.aborted) {
+          await writeFile(finalName, stringify(output));
+          await writeFile(revIdFileName, revid);
+        }
 
         logger(`Localized language names for ${lang} written to ${finalName}`);
       } else {
