@@ -198,15 +198,18 @@
       if (event.key === 'Enter') pageSubmit();
     }}
   >
-    <div class="flex flex-row place-content-between w-full pt-4 flex-wrap">
-      <div class="mx-4 {mobileSizing}">
+    <!-- on wide screens keep one row: the search bar shrinks rather than the controls wrapping -->
+    <div
+      class="flex flex-row place-content-between items-center w-full pt-4 flex-wrap lg:flex-nowrap"
+    >
+      <div class="mx-4 lg:mr-0 lg:shrink-0 {mobileSizing}">
         <ProjectFilterSelector
           filter={(page.params as RouteParams).filter}
           class={{ dropdown: mobileSizing, label: mobileSizing }}
         />
       </div>
       <div
-        class="flex flex-row flex-wrap md:flex-nowrap place-content-end items-center mx-4 gap-1 {mobileSizing}"
+        class="flex flex-row flex-wrap md:flex-nowrap place-content-end items-center mx-4 gap-1 lg:min-w-0 {mobileSizing}"
       >
         <ProjectSortSelector
           sort={$pageForm.sort}
@@ -223,7 +226,7 @@
           allowNull
           class={{ dropdown: 'md:w-auto!' }}
         />
-        <Tooltip class="tooltip-bottom {mobileSizing}">
+        <Tooltip class="tooltip-bottom lg:min-w-32 lg:shrink {mobileSizing}">
           <div class="tooltip-content text-left">
             <!-- eslint-disable-next-line svelte/no-at-html-tags -->
             {@html m.directory_searchHelp()}
