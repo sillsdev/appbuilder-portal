@@ -57,7 +57,15 @@
   }
 </script>
 
-<div class="flex flex-row items-center gap-1 w-full md:w-auto">
+<!-- the enclosing form submits on Enter; a sort change already submits, and Enter should only
+     activate the control (open the dropdown, pick a field, flip the direction) -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div
+  class="flex flex-row items-center gap-1 w-full md:w-auto"
+  onkeydown={(e) => {
+    if (e.key === 'Enter') e.stopPropagation();
+  }}
+>
   <Dropdown
     class={{
       dropdown: ['w-full', classes.dropdown],
@@ -88,8 +96,6 @@
               onkeydown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
-                  // the enclosing form submits on Enter; the selection already does that
-                  e.stopPropagation();
                   select(field);
                 }
               }}
@@ -109,11 +115,6 @@
     title={current.label}
     aria-label={current.label}
     onclick={() => onchange(sort, sortDir === 'asc' ? 'desc' : 'asc')}
-    onkeydown={(e) => {
-      // keep Enter from also submitting the enclosing form with the old direction;
-      // the native click still fires and applies the change
-      if (e.key === 'Enter') e.stopPropagation();
-    }}
   >
     <IconContainer icon={current.icon} width={20} />
   </button>
