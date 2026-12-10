@@ -160,6 +160,8 @@ export async function findProjectsPage(
           DateBuilt: true,
           ProductBuilds: {
             select: { AppBuilderVersion: true },
+            // skip builds still running or failed before a version was recorded
+            where: { AppBuilderVersion: { not: null } },
             orderBy: { DateCreated: 'desc' },
             take: 1
           }
