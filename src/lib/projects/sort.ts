@@ -118,3 +118,45 @@ function nullsLast<T>(a: T | null, b: T | null, cmp: (a: T, b: T) => number) {
 function tieBreak(a: ProductSortRow, b: ProductSortRow) {
   return a.Name.localeCompare(b.Name) || a.Id - b.Id;
 }
+
+interface DisplayProject {
+  Id: number;
+  Name: string;
+  Language: string;
+  OwnerName: string | null;
+  GroupName: string;
+}
+
+const textSortKeys: Partial<Record<ProjectSortField, (p: DisplayProject) => string | null>> = {
+  name: (p) => p.Name,
+  language: (p) => p.Language,
+  owner: (p) => p.OwnerName,
+  group: (p) => p.GroupName
+};
+
+/**
+ * Re-sort one page of projects for display when sorted by a text field.
+ *
+ * The server pages using the database's collation, which may be byte order (case-sensitive,
+ * accents out of place). Within the page, order text the way the user's locale expects.
+ * Other fields are returned in server order unchanged.
+ */
+export function sortPageForDisplay<T extends DisplayProject>(
+  projects: T[],
+  field: ProjectSortField,
+  dir: SortDirection,
+  locale: string
+): T[] {
+  const key = textSortKeys[field];
+  if (!key) return projects;
+  const sign = dir === 'asc' ? 1 : -1;
+  const byText = (a: string, b: string) => a.localeCompare(b, locale);
+  return projects.toSorted((a, b) => {
+    if (field === 'name') return sign * (byText(a.Name, b.Name) || a.Id - b.Id);
+    return (
+      nullsLast(key(a), key(b), (x, y) => sign * byText(x, y)) ||
+      byText(a.Name, b.Name) ||
+      a.Id - b.Id
+    );
+  });
+}

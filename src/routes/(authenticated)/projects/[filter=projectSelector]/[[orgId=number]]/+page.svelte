@@ -22,6 +22,7 @@
   import ProjectCard from '$lib/projects/components/ProjectCard.svelte';
   import ProjectFilterSelector from '$lib/projects/components/ProjectFilterSelector.svelte';
   import ProjectSortSelector from '$lib/projects/components/ProjectSortSelector.svelte';
+  import { sortPageForDisplay } from '$lib/projects/sort';
   import { orgActive } from '$lib/stores';
   import { toast } from '$lib/utils';
   import { selectGotoFromOrg, setOrgFromParams } from '$lib/utils/goto-org';
@@ -36,6 +37,8 @@
   let { data }: Props = $props();
   let projects = $state(data.projects);
   let count = $state(data.count);
+  /** the sort that produced `projects`, which may lag the form while a request is in flight */
+  let shownSort = $state({ sort: data.pageForm.data.sort, sortDir: data.pageForm.data.sortDir });
 
   const {
     form: pageForm,
@@ -64,6 +67,7 @@
       if (event.form.valid && returnedData.query) {
         projects = returnedData.query.data;
         count = returnedData.query.count;
+        shownSort = { sort: event.form.data.sort, sortDir: event.form.data.sortDir };
       }
     },
     onUpdated() {
@@ -124,6 +128,7 @@
     // this way worked much better for our use case
     projects = data.projects;
     count = data.count;
+    shownSort = { sort: data.pageForm.data.sort, sortDir: data.pageForm.data.sortDir };
   });
 
   $effect(() => {
@@ -438,8 +443,8 @@
   {/if}
   {#if projects.length > 0}
     <div class="w-full relative p-4">
-      <!-- already sorted by the server -->
-      {#each projects as project}
+      <!-- server sets the page; text sorts are re-ordered within it for the user's locale -->
+      {#each sortPageForDisplay(projects, shownSort.sort, shownSort.sortDir, getLocale()) as project}
         <ProjectCard
           {project}
           search={$pageForm.search}

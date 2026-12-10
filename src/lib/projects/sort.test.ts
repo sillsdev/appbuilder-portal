@@ -4,6 +4,7 @@ import {
   compareVersions,
   parseProjectSort,
   serializeProjectSort,
+  sortPageForDisplay,
   sortProjectsByProducts
 } from './sort';
 
@@ -78,5 +79,31 @@ describe('sortProjectsByProducts', () => {
     const unbuilt = [row(5, 'Zulu'), row(6, 'Echo'), row(7, 'Mike', [['2026-01-01', '1.0']])];
     expect(sortProjectsByProducts(unbuilt, 'dateBuilt', 'asc')).toEqual([7, 6, 5]);
     expect(sortProjectsByProducts(unbuilt, 'dateBuilt', 'desc')).toEqual([7, 6, 5]);
+  });
+});
+
+describe('sortPageForDisplay', () => {
+  const p = (Id: number, Name: string, OwnerName: string | null = 'x') => ({
+    Id,
+    Name,
+    Language: 'en',
+    OwnerName,
+    GroupName: 'g'
+  });
+
+  it('orders names by locale rather than byte order', () => {
+    const page = [p(1, 'Banana'), p(2, 'apple'), p(3, 'Écoles')];
+    expect(sortPageForDisplay(page, 'name', 'asc', 'en').map((x) => x.Id)).toEqual([2, 1, 3]);
+    expect(sortPageForDisplay(page, 'name', 'desc', 'en').map((x) => x.Id)).toEqual([3, 1, 2]);
+  });
+
+  it('keeps unnamed owners last and breaks ties by project name', () => {
+    const page = [p(1, 'B', 'zoe'), p(2, 'A', null), p(3, 'C', 'Adam'), p(4, 'A', 'zoe')];
+    expect(sortPageForDisplay(page, 'owner', 'desc', 'en').map((x) => x.Id)).toEqual([4, 1, 3, 2]);
+  });
+
+  it('leaves non-text sorts in server order', () => {
+    const page = [p(2, 'B'), p(1, 'A')];
+    expect(sortPageForDisplay(page, 'dateBuilt', 'asc', 'en')).toBe(page);
   });
 });
