@@ -379,6 +379,7 @@
         presentAppTypes={data.applicationTypes.filter((at) => filteredAppTypeIds.has(at.Id))}
         productTypes={data.productTypes}
         {excludedProductIds}
+        projectsOpen
       >
         {#snippet actions()}
           <span class="flex flex-row items-center gap-x-3">
