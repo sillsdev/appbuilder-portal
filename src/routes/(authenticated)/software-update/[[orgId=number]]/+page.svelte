@@ -109,9 +109,7 @@
         // reset() puts the controls back to their defaults on screen,
         // so put the filter state back to match
         formElement.reset();
-        applicationTypeIds = data.applicationTypes
-          .map(({ Id }) => Id)
-          .filter((i) => presentAppTypes.has(i));
+        appTypeSelection.setAll(true);
         groupSelection.setAll(true);
         productDefinitionSelection.setAll(true);
         selectedVersions.clear();
@@ -127,8 +125,13 @@
     }
   });
 
-  let applicationTypeIds = $derived(
-    data.applicationTypes.map(({ Id }) => Id).filter((i) => presentAppTypes.has(i))
+  // The user's application type choices live here, not in a value derived from
+  // presentAppTypes, so an SSE update to presentAppTypes can't undo them
+  const appTypeSelection = new ChecklistSelection<number>();
+  const applicationTypeIds = $derived(
+    data.applicationTypes
+      .map(({ Id }) => Id)
+      .filter((i) => presentAppTypes.has(i) && appTypeSelection.has(i))
   );
 
   const locale = $derived(getLocale());
@@ -271,7 +274,8 @@
                     type="checkbox"
                     name="applicationTypeIds"
                     value={appType.Id}
-                    bind:group={applicationTypeIds}
+                    checked={applicationTypeIds.includes(appType.Id)}
+                    onchange={(e) => appTypeSelection.set(appType.Id, e.currentTarget.checked)}
                     class="toggle toggle-accent toggle-sm"
                     disabled={!presentAppTypes.has(appType.Id)}
                   />
