@@ -106,8 +106,8 @@
         const total = actionData?.data?.total ?? 0;
         const failed = actionData?.data?.failed ?? 0;
         toast('success', m.softwareUpdate_start_success({ successful: total - failed, total }));
-        // reset() puts the controls back to their defaults on screen,
-        // so put the filter state back to match
+        // reset() puts the controls back to their defaults on screen (the checkboxes'
+        // defaultChecked; the first version option), so put the filter state back to match
         formElement.reset();
         appTypeSelection.setAll(true);
         groupSelection.setAll(true);
@@ -275,6 +275,7 @@
                     name="applicationTypeIds"
                     value={appType.Id}
                     checked={applicationTypeIds.includes(appType.Id)}
+                    defaultChecked={presentAppTypes.has(appType.Id)}
                     onchange={(e) => appTypeSelection.set(appType.Id, e.currentTarget.checked)}
                     class="toggle toggle-accent toggle-sm"
                     disabled={!presentAppTypes.has(appType.Id)}
@@ -315,6 +316,7 @@
                   type="checkbox"
                   class="checkbox checkbox-accent checkbox-sm"
                   checked={productDefinitionSelection.has(pd.Id)}
+                  defaultChecked
                   onchange={(e) => productDefinitionSelection.set(pd.Id, e.currentTarget.checked)}
                 />
                 <IconContainer icon={getProductIcon(pd.Workflow?.ProductType ?? 0)} width={24} />
@@ -340,6 +342,7 @@
                   type="checkbox"
                   class="checkbox checkbox-accent checkbox-sm"
                   checked={groupSelection.has(group.Id)}
+                  defaultChecked
                   onchange={(e) => groupSelection.set(group.Id, e.currentTarget.checked)}
                 />
                 <span>{group.Name}</span>
@@ -543,6 +546,7 @@
       type="checkbox"
       class={['checkbox checkbox-accent checkbox-sm', state === 'some' && 'opacity-50']}
       checked={state !== 'none'}
+      defaultChecked
       aria-checked={state === 'some' ? 'mixed' : state === 'all'}
       onchange={(e) => {
         // From a mixture, checking it checks everything

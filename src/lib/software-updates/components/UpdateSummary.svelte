@@ -235,6 +235,7 @@
                       type="checkbox"
                       class="checkbox checkbox-accent checkbox-xs"
                       checked={!excluded}
+                      defaultChecked
                       title={m.softwareUpdate_includeProduct()}
                       aria-label={m.softwareUpdate_includeProduct()}
                       onchange={(e) => {
