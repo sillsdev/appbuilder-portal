@@ -125,6 +125,22 @@ describe('versionOptions', () => {
     expect(versionOptions(withVersions(['14.5', '14.5']), SAB).options).toEqual(['14.8']);
   });
 
+  it('keeps a chosen version that no product is on any more', () => {
+    // e.g. the last product on 14.5 went away via SSE
+    expect(versionOptions(withVersions(['13.3', '14.0']), SAB, '14.5').options).toEqual([
+      '14.8',
+      '14.5',
+      '14.0'
+    ]);
+  });
+
+  it('does not repeat a chosen version that is already listed', () => {
+    expect(versionOptions(withVersions(['13.3', '14.5']), SAB, '14.5').options).toEqual([
+      '14.8',
+      '14.5'
+    ]);
+  });
+
   it('only includes versions for the given application type', () => {
     expect(versionOptions(orgs, RAB)).toEqual({ current: '11.0', options: ['11.0'] });
   });

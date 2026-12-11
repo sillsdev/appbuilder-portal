@@ -166,14 +166,16 @@
     data.applicationTypes
       .filter((at) => applicationTypeIds.includes(at.Id))
       .sort((a, b) => byString(a.Description, b.Description, locale))
-      .map((at) => ({ ...at, ...versionOptions(organizations, at.Id) }))
+      .map((at) => ({
+        ...at,
+        ...versionOptions(organizations, at.Id, selectedVersions.get(at.Id))
+      }))
       .filter((f) => f.options.length)
   );
 
-  /** The selected version for an application type, falling back to its current version */
+  /** The selected version for an application type; none chosen means its current version */
   function selectedVersion(f: (typeof versionFilters)[number]) {
-    const selected = selectedVersions.get(f.Id);
-    return selected && f.options.includes(selected) ? selected : f.current;
+    return selectedVersions.get(f.Id) ?? f.current;
   }
 
   const filteredOrgs = $derived(
@@ -357,7 +359,14 @@
                 <select
                   class="select select-sm w-full"
                   value={selectedVersion(f)}
-                  onchange={(e) => selectedVersions.set(f.Id, e.currentTarget.value)}
+                  onchange={(e) => {
+                    // Only store an actual limit; choosing the current version means no limit
+                    if (e.currentTarget.value === f.current) {
+                      selectedVersions.delete(f.Id);
+                    } else {
+                      selectedVersions.set(f.Id, e.currentTarget.value);
+                    }
+                  }}
                 >
                   {#each f.options as version}
                     <option value={version}>

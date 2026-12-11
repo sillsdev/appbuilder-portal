@@ -172,10 +172,15 @@ export function filterUpdatableOrgs<O extends FilterableOrg>(
  * the current (target) version first, then the older versions present, newest first,
  * leaving out the oldest one.
  * When organizations target different versions, the newest target counts as current.
+ *
+ * `chosen` is the version the user has picked, if any. It is always kept in the list,
+ * even when no product is on that version any more (e.g. after an SSE update), so the
+ * user's limit stays visible and in force instead of silently turning off.
  */
 export function versionOptions(
   organizations: FilterableOrg[],
-  applicationTypeId: number
+  applicationTypeId: number,
+  chosen?: string
 ): { current: string | undefined; options: string[] } {
   const products = organizations
     .flatMap((o) => o.Projects)
@@ -195,6 +200,10 @@ export function versionOptions(
   const older = Array.from(previous)
     .sort((a, b) => compareVersions(b, a))
     .slice(0, -1);
+  if (chosen && chosen !== current && !older.includes(chosen)) {
+    older.push(chosen);
+    older.sort((a, b) => compareVersions(b, a));
+  }
   return {
     current,
     options: [...(current ? [current] : []), ...older]
