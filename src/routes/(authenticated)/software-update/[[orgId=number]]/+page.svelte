@@ -24,6 +24,7 @@
     versionOptions
   } from '$lib/software-updates';
   import UpdateSummary from '$lib/software-updates/components/UpdateSummary.svelte';
+  import { ChecklistSelection } from '$lib/software-updates/selection.svelte';
   import { orgActive } from '$lib/stores';
   import { toast } from '$lib/utils';
   import { selectGotoFromOrg, setOrgFromParams } from '$lib/utils/goto-org';
@@ -124,12 +125,11 @@
 
   const locale = $derived(getLocale());
 
-  // Groups and product types are tracked as exclusions,
-  // so any that appear later (e.g. via SSE) are included by default.
-  const excludedGroupIds = new SvelteSet<number>();
+  // Checked groups and product types (new ones arriving via SSE start checked unless all were unchecked)
+  const groupSelection = new ChecklistSelection<number>();
+  const productDefinitionSelection = new ChecklistSelection<number>();
   // Individual products unchecked in the summary
   const excludedProductIds = new SvelteSet<string>();
-  const excludedProductDefinitionIds = new SvelteSet<number>();
   // Per application type: the version chosen in the version filter
   const selectedVersions = new SvelteMap<number, string>();
 
@@ -171,8 +171,10 @@
   const filteredOrgs = $derived(
     filterUpdatableOrgs(organizations, {
       applicationTypeIds,
-      excludedGroupIds,
-      excludedProductDefinitionIds,
+      excludedGroupIds: groupSelection.unchecked(groups.map((g) => g.Id)),
+      excludedProductDefinitionIds: productDefinitionSelection.unchecked(
+        productDefinitions.map((pd) => pd.Id)
+      ),
       // Choosing the current version means no limit
       belowVersion: new Map(
         versionFilters.flatMap((f) => {
@@ -198,14 +200,6 @@
   const filteredAppTypeIds = $derived(
     new Set(filteredOrgs.flatMap((o) => o.Projects.map((pj) => pj.TypeId)))
   );
-
-  function toggle(set: SvelteSet<number>, id: number, checked: boolean) {
-    if (checked) {
-      set.delete(id);
-    } else {
-      set.add(id);
-    }
-  }
 
   const filteredProjects = $derived(filteredOrgs.flatMap((o) => o.Projects));
 
@@ -296,15 +290,18 @@
           <p class="text-sm text-gray-500 mb-4">
             {m.softwareUpdate_productTypes_description()}
           </p>
+          {@render selectAll(
+            productDefinitionSelection,
+            productDefinitions.map((pd) => pd.Id)
+          )}
           <div class="space-y-2 max-h-60 overflow-y-auto">
             {#each productDefinitions as pd (pd.Id)}
               <label class="flex space-x-2 items-center">
                 <input
                   type="checkbox"
                   class="checkbox checkbox-accent checkbox-sm"
-                  checked={!excludedProductDefinitionIds.has(pd.Id)}
-                  onchange={(e) =>
-                    toggle(excludedProductDefinitionIds, pd.Id, e.currentTarget.checked)}
+                  checked={productDefinitionSelection.has(pd.Id)}
+                  onchange={(e) => productDefinitionSelection.set(pd.Id, e.currentTarget.checked)}
                 />
                 <IconContainer icon={getProductIcon(pd.Workflow?.ProductType ?? 0)} width={24} />
                 <span>{pd.Name ?? ''}</span>
@@ -318,14 +315,18 @@
           <p class="text-sm text-gray-500 mb-4">
             {m.softwareUpdate_projectGroups_description()}
           </p>
+          {@render selectAll(
+            groupSelection,
+            groups.map((g) => g.Id)
+          )}
           <div class="space-y-2 max-h-60 overflow-y-auto">
             {#each groups as group (group.Id)}
               <label class="flex space-x-2 items-center">
                 <input
                   type="checkbox"
                   class="checkbox checkbox-accent checkbox-sm"
-                  checked={!excludedGroupIds.has(group.Id)}
-                  onchange={(e) => toggle(excludedGroupIds, group.Id, e.currentTarget.checked)}
+                  checked={groupSelection.has(group.Id)}
+                  onchange={(e) => groupSelection.set(group.Id, e.currentTarget.checked)}
                 />
                 <span>{group.Name}</span>
               </label>
@@ -512,3 +513,24 @@
     </div>
   </div>
 </div>
+
+{#snippet selectAll(selection: ChecklistSelection<number>, ids: number[])}
+  {@const state = selection.state(ids)}
+  <label class="flex space-x-2 items-center font-medium pb-2 mb-2 border-b border-base-content/20">
+    <!-- Checked but grayed out when only some are checked -->
+    <input
+      type="checkbox"
+      class={['checkbox checkbox-accent checkbox-sm', state === 'some' && 'opacity-50']}
+      checked={state !== 'none'}
+      aria-checked={state === 'some' ? 'mixed' : state === 'all'}
+      onchange={(e) => {
+        // From a mixture, checking it checks everything
+        const checkAll = state !== 'all';
+        selection.setAll(checkAll);
+        // The bound value may not change (mixture -> all), so set the box directly
+        e.currentTarget.checked = checkAll;
+      }}
+    />
+    <span>{m.softwareUpdate_selectAll()}</span>
+  </label>
+{/snippet}

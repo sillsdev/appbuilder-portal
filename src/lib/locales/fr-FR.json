@@ -643,6 +643,7 @@
   "softwareUpdate_version_current": "{version} (actuelle)",
   "softwareUpdate_includeProduct": "Inclure ce produit dans la mise à jour",
   "softwareUpdate_excludedReset": "{count} exclus – réinitialiser",
+  "softwareUpdate_selectAll": "Tout sélectionner",
   "softwareUpdate_listActive": "Mises à jour du logiciel actives",
   "softwareUpdate_listCompleted": "Mises à jour du logiciel terminées",
   "udm_delete_type": [
