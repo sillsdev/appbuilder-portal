@@ -102,11 +102,19 @@
     },
     onUpdate({ form, result, formElement }) {
       if (form.valid && result.type === 'success') {
-        const data = result.data as ActionData;
-        const total = data?.data?.total ?? 0;
-        const failed = data?.data?.failed ?? 0;
+        const actionData = result.data as ActionData;
+        const total = actionData?.data?.total ?? 0;
+        const failed = actionData?.data?.failed ?? 0;
         toast('success', m.softwareUpdate_start_success({ successful: total - failed, total }));
+        // reset() puts the controls back to their defaults on screen,
+        // so put the filter state back to match
         formElement.reset();
+        applicationTypeIds = data.applicationTypes
+          .map(({ Id }) => Id)
+          .filter((i) => presentAppTypes.has(i));
+        groupSelection.setAll(true);
+        productDefinitionSelection.setAll(true);
+        selectedVersions.clear();
         excludedProductIds.clear();
       }
     },
