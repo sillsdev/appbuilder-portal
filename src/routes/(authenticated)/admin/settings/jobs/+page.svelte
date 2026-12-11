@@ -22,6 +22,7 @@
     name: string;
     status: JobState | 'unknown';
     data: Record<string, unknown>;
+    created: number;
     started?: number;
     progress: JobProgress;
   };
@@ -44,6 +45,7 @@
                 'success',
                 m.models_updateSuccess({ name: `${form.data.queue} #${form.data.jobId}` })
               );
+              hasResults = false;
               currentJob = null;
             } else {
               toast('error', m.errors_generic({ errorMessage: '' }));
@@ -87,7 +89,11 @@
   />
 
   <div class="my-2">
-    <SubmitButton icon={Icons.Search} key="common_search" formaction="?/find" />
+    <SubmitButton
+      icon={hasResults ? Icons.RefreshOn : Icons.Search}
+      key="common_search"
+      formaction="?/find"
+    />
     <SubmitButton
       icon={Icons.Trash}
       class="btn-warning"
@@ -96,8 +102,7 @@
       disabled={!hasResults ||
         !currentJob ||
         currentJob.data['type'] !== JobType.System_RefreshLangTags ||
-        currentJob.status === 'completed' ||
-        currentJob.status === 'failed'}
+        currentJob.status !== 'active'}
     />
   </div>
 </form>
@@ -113,6 +118,10 @@
       },
       {
         key: 'project_createdOn',
+        value: getRelativeTimeValue(new Date(currentJob.created))
+      },
+      {
+        key: 'common_started',
         value: getRelativeTimeValue(
           currentJob.started !== undefined ? new Date(currentJob.started) : null
         )

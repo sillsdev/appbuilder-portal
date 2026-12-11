@@ -44,6 +44,7 @@ export const actions = {
         status: await job.getState(),
         name: job.name,
         progress: job.progress,
+        created: job.timestamp,
         started: job.processedOn
       }
     };

@@ -99,6 +99,7 @@
   "common_build": "Build / Rebuild",
   "common_rebuild": "Rebuild / Republish",
   "common_updated": "Updated",
+  "common_started": "Started",
   "common_continue": "Continue",
   "common_error": "Error",
   "common_workflow": "Workflow",
