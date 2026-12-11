@@ -1,4 +1,4 @@
-<script lang="ts" generics="N extends string | null">
+<script lang="ts" generics="I extends string | number, N extends string | null">
   import type { Snippet } from 'svelte';
   import type { ClassValue, HTMLOptionAttributes, HTMLSelectAttributes } from 'svelte/elements';
   import type { IconType } from '$lib/icons';
@@ -9,12 +9,12 @@
   interface Props {
     class?: ClassValue;
     items: {
-      Id: number;
+      Id: I;
       Name: N;
       icon?: IconType;
       attr?: HTMLOptionAttributes;
     }[];
-    value: number | null;
+    value: I | null;
     extra?: Snippet;
     attr?: HTMLSelectAttributes;
     icon?: IconType;

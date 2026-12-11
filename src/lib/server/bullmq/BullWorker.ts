@@ -54,7 +54,7 @@ export abstract class BullWorker<T extends BullMQ.Job> {
       // Leaving out the bind here is the type of issue that TS unfortunately cannot catch
       this.worker = new Worker<T>(queue, this.runInternal.bind(this), getWorkerConfig());
   }
-  private async runInternal(job: Job<T>) {
+  private async runInternal(job: Job<T>, token?: string, signal?: AbortSignal) {
     return withExceptionLog(`${job.queueName} - ${job.data.type}`, true, async (span) => {
       span.setAttributes({
         'job.id': job.id,
@@ -72,10 +72,10 @@ export abstract class BullWorker<T extends BullMQ.Job> {
           `${encodeURIComponent(job.queueName)}/${encodeURIComponent(job.id)}`
         );
       }
-      return await this.run(job);
+      return await this.run(job, signal);
     });
   }
-  abstract run(job: Job<T>): Promise<unknown>;
+  abstract run(job: Job<T>, signal?: AbortSignal): Promise<unknown>;
 }
 
 export class Builds<J extends BullMQ.BuildJob> extends BullWorker<J> {
@@ -177,12 +177,12 @@ export class SystemRecurring<J extends BullMQ.RecurringJob> extends BullWorker<J
       )
     );
   }
-  async run(job: Job<J>) {
+  async run(job: Job<J>, signal?: AbortSignal) {
     switch (job.data.type) {
       case BullMQ.JobType.System_CheckEngineStatuses:
         return Executor.System.checkSystemStatuses(job as Job<BullMQ.System.CheckEngineStatuses>);
       case BullMQ.JobType.System_RefreshLangTags:
-        return Executor.System.refreshLangTags(job as Job<BullMQ.System.RefreshLangTags>);
+        return Executor.System.refreshLangTags(job as Job<BullMQ.System.RefreshLangTags>, signal);
       case BullMQ.JobType.System_Migrate:
         return Executor.System.lazyMigrate(job as Job<BullMQ.System.Migrate>);
       case BullMQ.JobType.System_CheckPendingUpdates:
@@ -199,12 +199,6 @@ export class SystemStartup<J extends BullMQ.StartupJob> extends BullWorker<J> {
     super(BullMQ.QueueName.System_Startup);
     const startupJobs = [
       [
-        'Refresh LangTags (Startup)',
-        {
-          type: BullMQ.JobType.System_RefreshLangTags
-        }
-      ],
-      [
         'Migrate Features (Startup)',
         {
           type: BullMQ.JobType.System_Migrate
@@ -215,11 +209,28 @@ export class SystemStartup<J extends BullMQ.StartupJob> extends BullWorker<J> {
         {
           type: BullMQ.JobType.System_CheckEngineStatuses
         }
+      ],
+      [
+        'Refresh LangTags (Startup)',
+        {
+          type: BullMQ.JobType.System_RefreshLangTags
+        }
       ]
     ] as const;
     if (!building) {
-      getQueues()
-        .SystemStartup.drain(true)
+      const queue = getQueues().SystemStartup;
+      const worker = this.worker;
+      const ts = new Date().toISOString();
+      queue
+        .drain(true)
+        .then(() => queue.getActive())
+        .then((active) =>
+          Promise.allSettled(
+            active
+              .filter((j) => j.data['type'] === BullMQ.JobType.System_RefreshLangTags && j.id)
+              .map((j) => worker?.cancelJob(j.id!, `New Startup Initiated ${ts}`))
+          )
+        )
         .then(() => {
           this.jobsLeft = startupJobs.length;
           startupJobs.forEach(([name, data]) => {
@@ -228,7 +239,7 @@ export class SystemStartup<J extends BullMQ.StartupJob> extends BullWorker<J> {
         });
     }
   }
-  async run(job: Job<J>) {
+  async run(job: Job<J>, signal?: AbortSignal) {
     // Close the worker after running the startup jobs
     // This prevents this worker from taking startup jobs when a new instance is started
     // The worker will not actually be closed until all processing jobs are complete
@@ -237,7 +248,7 @@ export class SystemStartup<J extends BullMQ.StartupJob> extends BullWorker<J> {
       case BullMQ.JobType.System_CheckEngineStatuses:
         return Executor.System.checkSystemStatuses(job as Job<BullMQ.System.CheckEngineStatuses>);
       case BullMQ.JobType.System_RefreshLangTags:
-        return Executor.System.refreshLangTags(job as Job<BullMQ.System.RefreshLangTags>);
+        return Executor.System.refreshLangTags(job as Job<BullMQ.System.RefreshLangTags>, signal);
       case BullMQ.JobType.System_Migrate:
         return Executor.System.migrate(job as Job<BullMQ.System.Migrate>);
     }

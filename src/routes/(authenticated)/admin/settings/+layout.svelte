@@ -26,7 +26,8 @@
     { text: m.admin_nav_stores(), route: 'stores', icon: Icons.StoreMenu },
     { text: m.admin_nav_storeTypes(), route: 'store-types', icon: Icons.StoreTypeMenu },
     { text: m.admin_nav_buildEngines(), route: 'build-engines', icon: Icons.BuildEngine },
-    { text: m.admin_nav_params(), route: 'params', icon: Icons.GearOn }
+    { text: m.admin_nav_params(), route: 'params', icon: Icons.GearOn },
+    { text: m.sidebar_jobAdministration(), route: 'jobs', icon: Icons.Dashboard }
   ];
 </script>
 

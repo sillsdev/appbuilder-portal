@@ -12,7 +12,10 @@ import { locales as defaultLocales } from '$lib/paraglide/runtime';
 
 const sectionDelim = '********************';
 
-export async function refreshLangTags(job: Job<BullMQ.System.RefreshLangTags>): Promise<unknown> {
+export async function refreshLangTags(
+  job: Job<BullMQ.System.RefreshLangTags>,
+  signal: AbortSignal | undefined
+): Promise<unknown> {
   const localDir = join(process.cwd(), 'languages');
   const googlePlayDir = join(localDir, 'google-play');
   if (!existsSync(localDir)) {
@@ -48,8 +51,6 @@ export async function refreshLangTags(job: Job<BullMQ.System.RefreshLangTags>): 
       __thresholdMS: lastUpdatedMS + thirtyDaysMS,
       __startDateMS: startDateMS
     };
-  } else {
-    await writeFile(lastUpdatedPath, String(startDateMS));
   }
   try {
     job.log(sectionDelim);
@@ -59,7 +60,8 @@ export async function refreshLangTags(job: Job<BullMQ.System.RefreshLangTags>): 
     const shouldUpdateLangtags = await shouldUpdate(
       langtagsPath,
       'https://ldml.api.sil.org/langtags.json',
-      log
+      log,
+      { signal }
     );
 
     ret['langtags'] = shouldUpdateLangtags;
@@ -71,9 +73,9 @@ export async function refreshLangTags(job: Job<BullMQ.System.RefreshLangTags>): 
     if (shouldUpdateLangtags.shouldUpdate) {
       job.log(`${sectionDelim}\nDownloading all supported languages...`);
 
-      const res = await fetchWithLog('https://ldml.api.sil.org/langtags.json', log);
+      const res = await fetchWithLog('https://ldml.api.sil.org/langtags.json', log, { signal });
 
-      if (res.ok) {
+      if (res?.ok) {
         const langtags = ((await res.json()) as unknown[])
           .map((tag) => {
             const parsed = v.safeParse(langtagSchema, tag);
@@ -90,14 +92,15 @@ export async function refreshLangTags(job: Job<BullMQ.System.RefreshLangTags>): 
 
         job.log(`Downloaded all supported languages\n${sectionDelim}`);
       } else {
-        job.log(`Fetch failed for langtags.json with status ${res.status}`);
+        job.log(`Fetch failed for langtags.json with status ${res?.status}`);
       }
     }
     job.updateProgress(55);
 
     ret['default'] = {};
     for (const locale of defaultLocales) {
-      ret['default'][locale] = await getLDML(localDir, locale, log, true);
+      if (signal?.aborted) break;
+      ret['default'][locale] = await getLDML(localDir, locale, log, signal, true);
     }
 
     job.updateProgress(65);
@@ -107,7 +110,19 @@ export async function refreshLangTags(job: Job<BullMQ.System.RefreshLangTags>): 
 
     ret['google-play'] = {};
     for (const locale of includeBasic) {
-      ret['google-play'][locale] = await getLDML(googlePlayDir, locale, log, false, includeBasic);
+      if (signal?.aborted) break;
+      ret['google-play'][locale] = await getLDML(
+        googlePlayDir,
+        locale,
+        log,
+        signal,
+        false,
+        includeBasic
+      );
+    }
+
+    if (!signal?.aborted) {
+      await writeFile(lastUpdatedPath, String(Date.now()));
     }
 
     job.updateProgress(100);
@@ -120,18 +135,38 @@ export async function refreshLangTags(job: Job<BullMQ.System.RefreshLangTags>): 
 
 type Logger = (msg: string) => void;
 
-async function fetchWithLog(url: string, logger: Logger, fetchInit?: RequestInit) {
-  const res = await fetch(url, fetchInit);
-  logger(`${fetchInit?.method ?? 'GET'} ${url}\n\\=> ${res.status} ${res.statusText}`);
-  return res;
-}
-
 // timeout after 15s
 const UPDATE_TIMEOUT_MS = 15_000;
+
+async function fetchWithLog(url: string, logger: Logger, fetchInit: RequestInit = {}) {
+  const start = Date.now();
+  const timeout = AbortSignal.timeout(UPDATE_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, {
+      ...fetchInit,
+      signal: AbortSignal.any([timeout, ...(fetchInit.signal ? [fetchInit.signal] : [])])
+    });
+    logger(
+      `${fetchInit?.method ?? 'GET'} ${url}\n\\=> ${res.status} ${res.statusText} in ${((Date.now() - start) / 1000).toFixed(2)}s`
+    );
+    return res;
+  } catch (e) {
+    if (timeout.aborted) {
+      logger(
+        `${fetchInit?.method ?? 'GET'} ${url}\n\\=> timed out after ${((Date.now() - start) / 1000).toFixed(2)}s`
+      );
+      return null;
+    }
+
+    throw e;
+  }
+}
+
 async function shouldUpdate(
   localPath: string,
   remotePath: string,
-  logger: Logger
+  logger: Logger,
+  fetchInit: RequestInit = {}
 ): Promise<
   | { shouldUpdate: false; status: string }
   | { shouldUpdate: true }
@@ -142,9 +177,9 @@ async function shouldUpdate(
     try {
       const localLastModified = new Date((await stat(localPath)).mtimeMs);
       const res = await fetchWithLog(remotePath, logger, {
+        ...fetchInit,
         method: 'HEAD',
-        headers: { 'If-Modified-Since': localLastModified.toUTCString() },
-        signal: AbortSignal.timeout(UPDATE_TIMEOUT_MS)
+        headers: { 'If-Modified-Since': localLastModified.toUTCString() }
       }).catch((e) => {
         return {
           status: 500,
@@ -152,13 +187,13 @@ async function shouldUpdate(
           headers: new Headers()
         };
       });
-      if (res.status === 304 || res.status >= 400) {
+      if (!res || res.status === 304 || res.status >= 400) {
         // HTTP 304 Not Modified
         // HTTP 400+ Client error
         // HTTP 500+ Server error
         return {
           shouldUpdate: false,
-          status: res.status + ' ' + res.statusText
+          status: res ? res.status + ' ' + res.statusText : 'fetch timed out'
         };
       }
       logger(`Local LastModified: ${localLastModified.valueOf()} (${localLastModified})`);
@@ -190,6 +225,7 @@ async function getLDML<Locale extends string>(
   localDir: string,
   lang: string,
   logger: Logger,
+  signal: AbortSignal | undefined,
   includeTerritories: boolean,
   locales?: Readonly<Locale[]>
 ) {
@@ -213,8 +249,8 @@ async function getLDML<Locale extends string>(
   } = { shouldUpdate: true };
   try {
     if (existsSync(revIdFileName)) {
-      revid = (await readFile(revIdFileName)).toString();
-      update = await shouldUpdate(finalName, endpoint + '?revid=' + revid, logger);
+      revid = (await readFile(revIdFileName, { signal })).toString();
+      update = await shouldUpdate(finalName, endpoint + '?revid=' + revid, logger, { signal });
     } else {
       logger(`${revIdFileName} does not exist`);
     }
@@ -226,9 +262,9 @@ async function getLDML<Locale extends string>(
     if (update.shouldUpdate || !revid) {
       logger(`Downloading ldml data for ${lang}...`);
 
-      const res = await fetchWithLog(endpoint + '?inc[0]=localeDisplayNames', logger);
+      const res = await fetchWithLog(endpoint + '?inc[0]=localeDisplayNames', logger, { signal });
 
-      if (res.ok) {
+      if (res?.ok) {
         const parser = new XMLParser({
           ignoreAttributes: false,
           attributeNamePrefix: '@_'
@@ -258,12 +294,14 @@ async function getLDML<Locale extends string>(
         }
         update['revid'] = revid;
 
-        await writeFile(finalName, stringify(output));
-        await writeFile(revIdFileName, revid);
+        if (!signal?.aborted) {
+          await writeFile(finalName, stringify(output));
+          await writeFile(revIdFileName, revid);
+        }
 
         logger(`Localized language names for ${lang} written to ${finalName}`);
       } else {
-        logger(`Fetch failed for ${lang} with status ${res.status}`);
+        logger(`Fetch failed for ${lang} with status ${res?.status}`);
       }
     } else {
       logger(`Skipping ${lang}\n${sectionDelim}`);

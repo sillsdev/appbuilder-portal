@@ -4,6 +4,7 @@
     type?: HTMLButtonElement['type'];
     icon?: IconType;
     disabled?: boolean;
+    formaction?: string;
     onclick?: (
       e: MouseEvent & {
         currentTarget: EventTarget & HTMLButtonElement;
@@ -25,6 +26,7 @@
     type = 'button',
     class: classes,
     icon = Icons.Save,
+    formaction,
     disabled = false,
     key = 'common_save',
     params,
@@ -33,7 +35,7 @@
   }: IconButtonProps = $props();
 </script>
 
-<button {type} {form} class={['btn', classes]} {disabled} {onclick}>
+<button {type} {form} class={['btn', classes]} {disabled} {onclick} {formaction}>
   {#if children}
     {@render children()}
   {:else}
