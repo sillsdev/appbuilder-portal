@@ -82,15 +82,51 @@ describe('filterUpdatableOrgs', () => {
 });
 
 describe('versionOptions', () => {
-  it('lists the current version first, then older versions newest first', () => {
-    expect(versionOptions(orgs, SAB)).toEqual({
-      current: '12.5',
-      options: ['12.5', '12.4']
+  const withVersions = (versions: (string | null)[]) => [
+    {
+      Projects: [
+        {
+          TypeId: SAB,
+          Group: { Id: 1 },
+          Products: versions.map((v) => ({
+            ProductDefinitionId: 1,
+            PreviousVersion: v,
+            Version: '14.8'
+          }))
+        }
+      ]
+    }
+  ];
+
+  it('lists the current version first, then older versions newest first, without the oldest', () => {
+    expect(versionOptions(withVersions(['13.3', '14.5', '12.9', '14.5', null]), SAB)).toEqual({
+      current: '14.8',
+      options: ['14.8', '14.5', '13.3']
     });
   });
 
+  it('leaves out the oldest version, since nothing can be below it', () => {
+    const options = versionOptions(withVersions(['13.3', '14.5']), SAB).options;
+    expect(options).toEqual(['14.8', '14.5']);
+    // every offered limit keeps at least one product
+    for (const below of options) {
+      expect(
+        filterUpdatableOrgs(withVersions(['13.3', '14.5']), {
+          applicationTypeIds: [SAB],
+          excludedGroupIds: new Set(),
+          excludedProductDefinitionIds: new Set(),
+          belowVersion: new Map([[SAB, below]])
+        }).length
+      ).toBe(1);
+    }
+  });
+
+  it('only offers the current version when all products are on one version', () => {
+    expect(versionOptions(withVersions(['14.5', '14.5']), SAB).options).toEqual(['14.8']);
+  });
+
   it('only includes versions for the given application type', () => {
-    expect(versionOptions(orgs, RAB)).toEqual({ current: '11.0', options: ['11.0', '10.2'] });
+    expect(versionOptions(orgs, RAB)).toEqual({ current: '11.0', options: ['11.0'] });
   });
 
   it('is empty when the application type has no products', () => {

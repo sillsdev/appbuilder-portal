@@ -169,7 +169,8 @@ export function filterUpdatableOrgs<O extends FilterableOrg>(
 
 /**
  * The versions to offer in the version filter for one application type:
- * the current (target) version first, then every older version present, newest first.
+ * the current (target) version first, then the older versions present, newest first,
+ * leaving out the oldest one.
  * When organizations target different versions, the newest target counts as current.
  */
 export function versionOptions(
@@ -189,12 +190,14 @@ export function versionOptions(
       .map((p) => p.PreviousVersion)
       .filter((v): v is string => !!v && (!current || compareVersions(v, current) < 0))
   );
+  // The filter keeps only products strictly *below* the chosen version, so choosing the
+  // oldest version present would always match nothing. Leave it out of the list.
+  const older = Array.from(previous)
+    .sort((a, b) => compareVersions(b, a))
+    .slice(0, -1);
   return {
     current,
-    options: [
-      ...(current ? [current] : []),
-      ...Array.from(previous).sort((a, b) => compareVersions(b, a))
-    ]
+    options: [...(current ? [current] : []), ...older]
   };
 }
 
