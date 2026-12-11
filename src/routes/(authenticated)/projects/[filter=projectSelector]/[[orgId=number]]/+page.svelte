@@ -21,6 +21,8 @@
   import ProjectActionMenu from '$lib/projects/components/ProjectActionMenu.svelte';
   import ProjectCard from '$lib/projects/components/ProjectCard.svelte';
   import ProjectFilterSelector from '$lib/projects/components/ProjectFilterSelector.svelte';
+  import ProjectSortSelector from '$lib/projects/components/ProjectSortSelector.svelte';
+  import { sortPageForDisplay } from '$lib/projects/sort';
   import { orgActive } from '$lib/stores';
   import { toast } from '$lib/utils';
   import { selectGotoFromOrg, setOrgFromParams } from '$lib/utils/goto-org';
@@ -35,6 +37,8 @@
   let { data }: Props = $props();
   let projects = $state(data.projects);
   let count = $state(data.count);
+  /** the sort that produced `projects`, which may lag the form while a request is in flight */
+  let shownSort = $state({ sort: data.pageForm.data.sort, sortDir: data.pageForm.data.sortDir });
 
   const {
     form: pageForm,
@@ -63,6 +67,7 @@
       if (event.form.valid && returnedData.query) {
         projects = returnedData.query.data;
         count = returnedData.query.count;
+        shownSort = { sort: event.form.data.sort, sortDir: event.form.data.sortDir };
       }
     },
     onUpdated() {
@@ -123,6 +128,7 @@
     // this way worked much better for our use case
     projects = data.projects;
     count = data.count;
+    shownSort = { sort: data.pageForm.data.sort, sortDir: data.pageForm.data.sortDir };
   });
 
   $effect(() => {
@@ -192,23 +198,35 @@
       if (event.key === 'Enter') pageSubmit();
     }}
   >
-    <div class="flex flex-row place-content-between w-full pt-4 flex-wrap">
-      <div class="mx-4 {mobileSizing}">
+    <!-- on wide screens keep one row: the search bar shrinks rather than the controls wrapping -->
+    <div
+      class="flex flex-row place-content-between items-center w-full pt-4 flex-wrap lg:flex-nowrap"
+    >
+      <div class="mx-4 lg:mr-0 lg:shrink-0 {mobileSizing}">
         <ProjectFilterSelector
           filter={(page.params as RouteParams).filter}
           class={{ dropdown: mobileSizing, label: mobileSizing }}
         />
       </div>
       <div
-        class="flex flex-row flex-wrap md:flex-nowrap place-content-end items-center mx-4 gap-1 {mobileSizing}"
+        class="flex flex-row flex-wrap md:flex-nowrap place-content-end items-center mx-4 gap-1 lg:min-w-0 {mobileSizing}"
       >
+        <ProjectSortSelector
+          sort={$pageForm.sort}
+          sortDir={$pageForm.sortDir}
+          onchange={(sort, sortDir) => {
+            // one store update, so onChange submits once; restart at the first page
+            pageForm.update((f) => ({ ...f, sort, sortDir, page: { ...f.page, page: 0 } }));
+          }}
+          class={{ dropdown: 'md:w-auto!' }}
+        />
         <AppTypeSelector
           types={data.appTypes}
           bind:value={$pageForm.appType}
           allowNull
           class={{ dropdown: 'md:w-auto!' }}
         />
-        <Tooltip class="tooltip-bottom {mobileSizing}">
+        <Tooltip class="tooltip-bottom lg:min-w-32 lg:shrink {mobileSizing}">
           <div class="tooltip-content text-left">
             <!-- eslint-disable-next-line svelte/no-at-html-tags -->
             {@html m.directory_searchHelp()}
@@ -427,9 +445,9 @@
     </div>
   {/if}
   {#if projects.length > 0}
-    {@const locale = getLocale()}
     <div class="w-full relative p-4">
-      {#each projects.toSorted((a, b) => byName(a, b, locale)) as project}
+      <!-- server sets the page; text sorts are re-ordered within it for the user's locale -->
+      {#each sortPageForDisplay(projects, shownSort.sort, shownSort.sortDir, getLocale()) as project}
         <ProjectCard
           {project}
           search={$pageForm.search}

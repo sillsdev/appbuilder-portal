@@ -387,6 +387,8 @@ export const Icons = {
   Settings: 'material-symbols:settings',
   SortDesc: 'bx:sort-z-a',
   SortAsc: 'bx:sort-a-z',
+  SortUp: 'bx:sort-up',
+  SortDown: 'bx:sort-down',
   Star: 'material-symbols:star',
   Store: 'ic:twotone-store',
   StoreMenu: 'hugeicons:store-04',

@@ -41,7 +41,7 @@
       type="search"
       placeholder={m.common_search()}
       aria-label={m.common_search()}
-      class="grow"
+      class="grow min-w-0"
       bind:value
       oninput={(e) => {
         if (requestSubmit) {

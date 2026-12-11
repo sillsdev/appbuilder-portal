@@ -1,6 +1,7 @@
 import type { Session } from '@auth/sveltekit';
 import type { Prisma } from '@prisma/client';
 import * as v from 'valibot';
+import { defaultProjectSort, projectSortFieldSchema, sortDirectionSchema } from './sort';
 import { RoleId } from '$lib/prisma';
 import { isAdminForOrg } from '$lib/utils/roles';
 import { idSchema, langtagRegex, paginateSchema, requiredString } from '$lib/valibot';
@@ -144,7 +145,9 @@ export const projectSearchSchema = v.object({
   productDefinitionId: v.nullable(idSchema),
   dateUpdatedRange: v.nullable(v.tuple([v.date(), v.nullable(v.date())])),
   page: paginateSchema,
-  search: v.string()
+  search: v.string(),
+  sort: v.optional(projectSortFieldSchema, defaultProjectSort.sort),
+  sortDir: v.optional(sortDirectionSchema, defaultProjectSort.sortDir)
 });
 
 const projectSchemaBase = v.object({
