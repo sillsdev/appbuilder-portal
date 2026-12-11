@@ -262,7 +262,7 @@ async function getLDML<Locale extends string>(
     if (update.shouldUpdate || !revid) {
       logger(`Downloading ldml data for ${lang}...`);
 
-      const res = await fetchWithLog(endpoint + '?inc[0]=localeDisplayNames', logger, { signal });
+      const res = await fetchWithLog(endpoint + '?inc[]=localeDisplayNames', logger, { signal });
 
       if (res?.ok) {
         const parser = new XMLParser({
