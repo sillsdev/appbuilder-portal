@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Prisma } from '@prisma/client';
   import type { Snippet } from 'svelte';
+  import type { SvelteSet } from 'svelte/reactivity';
   import DataDisplayBox from '$lib/components/settings/DataDisplayBox.svelte';
   import { getAppIcon, getProductIcon } from '$lib/icons';
   import IconContainer from '$lib/icons/IconContainer.svelte';
@@ -24,11 +25,32 @@
       }>
     >;
     actions?: Snippet;
+    /**
+     * When provided, each product gets a checkbox to include or exclude it.
+     * Excluded products stay listed (dimmed) so they can be included again.
+     */
+    excludedProductIds?: SvelteSet<string>;
+    /** Start with the projects list expanded */
+    projectsOpen?: boolean;
   }
 
-  let { update, presentAppTypes, productTypes, actions }: Props = $props();
+  let {
+    update,
+    presentAppTypes,
+    productTypes,
+    actions,
+    excludedProductIds,
+    projectsOpen = false
+  }: Props = $props();
 
   const projects = $derived(update.Organizations.flatMap((o) => o.Projects));
+
+  // Projects with at least one product that will be updated
+  const includedProjectCount = $derived(
+    excludedProductIds
+      ? projects.filter((pj) => pj.Products.some((p) => !excludedProductIds.has(p.Id))).length
+      : projects.length
+  );
 
   const locale = $derived(getLocale());
 
@@ -72,8 +94,8 @@
     },
     {
       key: 'common_projects',
-      value: projects.length,
-      faint: !projects.length
+      value: includedProjectCount,
+      faint: !includedProjectCount
     },
     {
       key: 'products_title',
@@ -143,97 +165,122 @@
       <TaskComment comment={update.Comment} />
     </div>
   {/if}
-  <details
-    class={[
-      'collapse',
-      update.Organizations.length ? 'collapse-arrow' : 'opacity-40 pointer-events-none'
-    ]}
-  >
-    <summary class="collapse-title font-bold pl-0 py-1">
-      {#if update.Organizations.length}
-        {m.org_title()}
-        ({update.Organizations.length})
-      {/if}
-    </summary>
-    <div class="collapse-content flex flex-col gap-y-2 px-0">
-      {#each update.Organizations.toSorted((a, b) => byName(a, b, locale)) as org}
-        <DataDisplayBox
-          class="border-base-content/25! m-0!"
-          title={org.Name}
-          fields={[
-            {
-              key: 'softwareUpdate_targetVersions',
-              snippet: versions,
-              args: {
-                list: org.Versions.map((v) => ({
-                  ...v,
-                  Description: appVersions.get(v.ApplicationTypeId)?.Description ?? ''
-                })).sort((a, b) => byString(a.Description, b.Description, locale)),
-                classes: 'pl-2 indent-0'
+  {#if update.Organizations.length === 1}
+    {@render projectList(update.Organizations[0])}
+  {:else}
+    <details
+      class={[
+        'collapse',
+        update.Organizations.length ? 'collapse-arrow' : 'opacity-40 pointer-events-none'
+      ]}
+    >
+      <summary class="collapse-title font-bold pl-0 py-1">
+        {#if update.Organizations.length}
+          {m.org_title()}
+          ({update.Organizations.length})
+        {/if}
+      </summary>
+      <div class="collapse-content flex flex-col gap-y-2 px-0">
+        {#each update.Organizations.toSorted((a, b) => byName(a, b, locale)) as org}
+          <DataDisplayBox
+            class="border-base-content/25! m-0!"
+            title={org.Name}
+            fields={[
+              {
+                key: 'softwareUpdate_targetVersions',
+                snippet: versions,
+                args: {
+                  list: org.Versions.map((v) => ({
+                    ...v,
+                    Description: appVersions.get(v.ApplicationTypeId)?.Description ?? ''
+                  })).sort((a, b) => byString(a.Description, b.Description, locale)),
+                  classes: 'pl-2 indent-0'
+                }
               }
-            }
-          ]}
-        >
-          <details class="collapse collapse-arrow rounded-none">
-            <summary class="collapse-title font-semibold pl-0 py-0">
-              {m.common_projects()} ({org.Projects.length})
-            </summary>
-            <div class="collapse-content flex flex-col gap-y-2 p-0!">
-              {#each org.Projects.toSorted((a, b) => byName(a, b, locale)) as project}
-                <div class="flex flex-row border border-base-content/25 p-2 rounded-md">
-                  <div class="relative w-full">
-                    <a
-                      href={localizeHref(`/projects/${project.Id}`)}
-                      class="link flex flex-row gap-x-1"
+            ]}
+          >
+            {@render projectList(org)}
+          </DataDisplayBox>
+        {/each}
+      </div>
+    </details>
+  {/if}
+</DataDisplayBox>
+
+{#snippet projectList(org: UpdateSummaryData['Organizations'][number])}
+  <details class="collapse collapse-arrow rounded-none" open={projectsOpen}>
+    <summary class="collapse-title font-semibold pl-0 py-0">
+      {m.common_projects()} ({org.Projects.length})
+    </summary>
+    <div class="collapse-content flex flex-col gap-y-2 p-0!">
+      {#each org.Projects.toSorted((a, b) => byName(a, b, locale)) as project}
+        <div class="flex flex-row border border-base-content/25 p-2 rounded-md">
+          <div class="relative w-full">
+            <a href={localizeHref(`/projects/${project.Id}`)} class="link flex flex-row gap-x-1">
+              {project.Name}
+              <IconContainer icon={getAppIcon(project.TypeId)} width={20} />
+            </a>
+            <ul>
+              {#each project.Products.toSorted( (a, b) => byName(productTypes.get(a.ProductDefinitionId), productTypes.get(b.ProductDefinitionId), locale) ) as product}
+                {@const pd = productTypes.get(product.ProductDefinitionId)}
+                {@const excluded = !!excludedProductIds?.has(product.Id)}
+                <li
+                  class={[
+                    'flex flex-row flex-wrap items-center gap-x-1',
+                    excluded && 'opacity-50 line-through'
+                  ]}
+                >
+                  {#if excludedProductIds}
+                    <input
+                      type="checkbox"
+                      class="checkbox checkbox-accent checkbox-xs"
+                      checked={!excluded}
+                      defaultChecked
+                      title={m.softwareUpdate_includeProduct()}
+                      aria-label={m.softwareUpdate_includeProduct()}
+                      onchange={(e) => {
+                        if (e.currentTarget.checked) {
+                          excludedProductIds.delete(product.Id);
+                        } else {
+                          excludedProductIds.add(product.Id);
+                        }
+                      }}
+                    />
+                  {/if}
+                  {#if product.Status}
+                    <span
+                      class={[
+                        'badge badge-sm font-bold',
+                        product.DateCompleted
+                          ? product.Status === WorkflowState.Published
+                            ? 'badge-success'
+                            : 'badge-error'
+                          : 'badge-secondary'
+                      ]}
                     >
-                      {project.Name}
-                      <IconContainer icon={getAppIcon(project.TypeId)} width={20} />
-                    </a>
-                    <ul>
-                      {#each project.Products.toSorted( (a, b) => byName(productTypes.get(a.ProductDefinitionId), productTypes.get(b.ProductDefinitionId), locale) ) as product}
-                        {@const pd = productTypes.get(product.ProductDefinitionId)}
-                        <li>
-                          {#if product.Status}
-                            <span
-                              class={[
-                                'badge badge-sm font-bold',
-                                product.DateCompleted
-                                  ? product.Status === WorkflowState.Published
-                                    ? 'badge-success'
-                                    : 'badge-error'
-                                  : 'badge-secondary'
-                              ]}
-                            >
-                              {product.Status}
-                            </span>
-                          {/if}
-                          <IconContainer
-                            icon={getProductIcon(pd?.Workflow.ProductType ?? 0)}
-                            width={30}
-                          />
-                          <a
-                            class="hover:underline"
-                            href={localizeHref(`/projects/${project.Id}#${product.Id}`)}
-                          >
-                            {pd?.Name}
-                          </a>
-                          {product.PreviousVersion} &rarr; {product.Version}
-                          {#if product.DateCompleted}
-                            ({getTimeDateString(product.DateCompleted)})
-                          {/if}
-                        </li>
-                      {/each}
-                    </ul>
-                  </div>
-                </div>
+                      {product.Status}
+                    </span>
+                  {/if}
+                  <IconContainer icon={getProductIcon(pd?.Workflow.ProductType ?? 0)} width={30} />
+                  <a
+                    class="hover:underline"
+                    href={localizeHref(`/projects/${project.Id}#${product.Id}`)}
+                  >
+                    {pd?.Name}
+                  </a>
+                  {product.PreviousVersion} &rarr; {product.Version}
+                  {#if product.DateCompleted}
+                    ({getTimeDateString(product.DateCompleted)})
+                  {/if}
+                </li>
               {/each}
-            </div>
-          </details>
-        </DataDisplayBox>
+            </ul>
+          </div>
+        </div>
       {/each}
     </div>
   </details>
-</DataDisplayBox>
+{/snippet}
 
 {#snippet versions(args: { list: VersionType[]; classes?: string })}
   <ul class={['pt-1', args.classes]}>
