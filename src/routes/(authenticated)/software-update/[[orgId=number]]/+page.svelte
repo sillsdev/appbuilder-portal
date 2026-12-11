@@ -1,5 +1,6 @@
 <script lang="ts">
   import { parse } from 'devalue';
+  import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import type { Readable } from 'svelte/store';
   import { source } from 'sveltekit-sse';
   import { superForm } from 'sveltekit-superforms';
@@ -10,13 +11,18 @@
   import CancelButton from '$lib/components/settings/CancelButton.svelte';
   import LabeledFormInput from '$lib/components/settings/LabeledFormInput.svelte';
   import SubmitButton from '$lib/components/settings/SubmitButton.svelte';
-  import { Icons, getActionIcon, getAppIcon } from '$lib/icons';
+  import { Icons, getActionIcon, getAppIcon, getProductIcon } from '$lib/icons';
   import IconContainer from '$lib/icons/IconContainer.svelte';
   import { m } from '$lib/paraglide/messages';
   import { getLocale } from '$lib/paraglide/runtime';
   import type { ApplicationType } from '$lib/prisma';
   import { ProductActionType } from '$lib/products';
-  import { type RebuildableProductsData, type UpdateSummaryData } from '$lib/software-updates';
+  import {
+    type RebuildableProductsData,
+    type UpdateSummaryData,
+    filterUpdatableOrgs,
+    versionOptions
+  } from '$lib/software-updates';
   import UpdateSummary from '$lib/software-updates/components/UpdateSummary.svelte';
   import { orgActive } from '$lib/stores';
   import { toast } from '$lib/utils';
@@ -100,6 +106,7 @@
         const failed = data?.data?.failed ?? 0;
         toast('success', m.softwareUpdate_start_success({ successful: total - failed, total }));
         formElement.reset();
+        excludedProductIds.clear();
       }
     },
     onError({ result }) {
@@ -117,36 +124,96 @@
 
   const locale = $derived(getLocale());
 
-  const filteredOrgs = $derived(
-    organizations
-      .map((o) => {
-        const presentAppTypes = new Set<number>();
-        const filtered = {
-          ...o,
-          Projects: o.Projects.filter((p) => {
-            const present = applicationTypeIds.includes(p.TypeId);
-            if (present) {
-              presentAppTypes.add(p.TypeId);
-            }
-            return present;
-          }),
-          Versions:
-            o.Versions?.filter((v) => v.Version && presentAppTypes.has(v.ApplicationTypeId)).map(
-              (v) => ({
-                ApplicationTypeId: v.ApplicationTypeId,
-                Versions: [v.Version ?? '']
-              })
-            ) ?? []
-        };
+  // Groups and product types are tracked as exclusions,
+  // so any that appear later (e.g. via SSE) are included by default.
+  const excludedGroupIds = new SvelteSet<number>();
+  // Individual products unchecked in the summary
+  const excludedProductIds = new SvelteSet<string>();
+  const excludedProductDefinitionIds = new SvelteSet<number>();
+  // Per application type: the version chosen in the version filter
+  const selectedVersions = new SvelteMap<number, string>();
 
-        return filtered;
-      })
-      .filter((o) => o.Projects.length)
+  const allProjects = $derived(organizations.flatMap((o) => o.Projects));
+
+  const groups = $derived.by(() => {
+    const multipleOrgs = organizations.length > 1;
+    const map = new Map<number, string>();
+    for (const o of organizations) {
+      for (const pj of o.Projects) {
+        map.set(pj.Group.Id, multipleOrgs ? `${pj.Group.Name} (${o.Name})` : pj.Group.Name);
+      }
+    }
+    return Array.from(map, ([Id, Name]) => ({ Id, Name })).sort((a, b) =>
+      byString(a.Name, b.Name, locale)
+    );
+  });
+
+  const productDefinitions = $derived(
+    Array.from(new Set(allProjects.flatMap((pj) => pj.Products.map((p) => p.ProductDefinitionId))))
+      .map((Id) => ({ Id, ...data.productTypes.get(Id) }))
+      .sort((a, b) => byString(a.Name ?? '', b.Name ?? '', locale))
   );
+
+  const versionFilters = $derived(
+    data.applicationTypes
+      .filter((at) => applicationTypeIds.includes(at.Id))
+      .sort((a, b) => byString(a.Description, b.Description, locale))
+      .map((at) => ({ ...at, ...versionOptions(organizations, at.Id) }))
+      .filter((f) => f.options.length)
+  );
+
+  /** The selected version for an application type, falling back to its current version */
+  function selectedVersion(f: (typeof versionFilters)[number]) {
+    const selected = selectedVersions.get(f.Id);
+    return selected && f.options.includes(selected) ? selected : f.current;
+  }
+
+  const filteredOrgs = $derived(
+    filterUpdatableOrgs(organizations, {
+      applicationTypeIds,
+      excludedGroupIds,
+      excludedProductDefinitionIds,
+      // Choosing the current version means no limit
+      belowVersion: new Map(
+        versionFilters.flatMap((f) => {
+          const version = selectedVersion(f);
+          return version && version !== f.current ? [[f.Id, version] as [number, string]] : [];
+        })
+      )
+    }).map((o) => {
+      const presentAppTypes = new Set(o.Projects.map((pj) => pj.TypeId));
+      return {
+        ...o,
+        Versions:
+          o.Versions?.filter((v) => v.Version && presentAppTypes.has(v.ApplicationTypeId)).map(
+            (v) => ({
+              ApplicationTypeId: v.ApplicationTypeId,
+              Versions: [v.Version ?? '']
+            })
+          ) ?? []
+      };
+    })
+  );
+
+  const filteredAppTypeIds = $derived(
+    new Set(filteredOrgs.flatMap((o) => o.Projects.map((pj) => pj.TypeId)))
+  );
+
+  function toggle(set: SvelteSet<number>, id: number, checked: boolean) {
+    if (checked) {
+      set.delete(id);
+    } else {
+      set.add(id);
+    }
+  }
 
   const filteredProjects = $derived(filteredOrgs.flatMap((o) => o.Projects));
 
-  const products = $derived(filteredProjects.flatMap((p) => p.Products.map((p) => p.Id)));
+  const products = $derived(
+    filteredProjects
+      .flatMap((p) => p.Products.map((p) => p.Id))
+      .filter((id) => !excludedProductIds.has(id))
+  );
   $effect(() => {
     $form.products = products;
   });
@@ -222,6 +289,80 @@
           <span class="validator-hint">{m.softwareUpdate_commentRequired()}</span>
         </LabeledFormInput>
       </div>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
+        <!-- Product Type Filter -->
+        <div>
+          <h3 class="font-semibold mb-2 pl-0">{m.softwareUpdate_productTypes()}</h3>
+          <p class="text-sm text-gray-500 mb-4">
+            {m.softwareUpdate_productTypes_description()}
+          </p>
+          <div class="space-y-2 max-h-60 overflow-y-auto">
+            {#each productDefinitions as pd (pd.Id)}
+              <label class="flex space-x-2 items-center">
+                <input
+                  type="checkbox"
+                  class="checkbox checkbox-accent checkbox-sm"
+                  checked={!excludedProductDefinitionIds.has(pd.Id)}
+                  onchange={(e) =>
+                    toggle(excludedProductDefinitionIds, pd.Id, e.currentTarget.checked)}
+                />
+                <IconContainer icon={getProductIcon(pd.Workflow?.ProductType ?? 0)} width={24} />
+                <span>{pd.Name ?? ''}</span>
+              </label>
+            {/each}
+          </div>
+        </div>
+        <!-- Project Group Filter -->
+        <div>
+          <h3 class="font-semibold mb-2 pl-0">{m.softwareUpdate_projectGroups()}</h3>
+          <p class="text-sm text-gray-500 mb-4">
+            {m.softwareUpdate_projectGroups_description()}
+          </p>
+          <div class="space-y-2 max-h-60 overflow-y-auto">
+            {#each groups as group (group.Id)}
+              <label class="flex space-x-2 items-center">
+                <input
+                  type="checkbox"
+                  class="checkbox checkbox-accent checkbox-sm"
+                  checked={!excludedGroupIds.has(group.Id)}
+                  onchange={(e) => toggle(excludedGroupIds, group.Id, e.currentTarget.checked)}
+                />
+                <span>{group.Name}</span>
+              </label>
+            {/each}
+          </div>
+        </div>
+        <!-- Version Filter -->
+        <div>
+          <h3 class="font-semibold mb-2 pl-0">{m.softwareUpdate_version()}</h3>
+          <p class="text-sm text-gray-500 mb-4">
+            {m.softwareUpdate_version_description()}
+          </p>
+          <div class="space-y-2">
+            {#each versionFilters as f (f.Id)}
+              <label class="flex flex-col gap-1">
+                <span class="flex space-x-2 items-center">
+                  <IconContainer icon={getAppIcon(f.Id as ApplicationType)} width={20} />
+                  <span class="text-sm font-medium">{f.Description ?? ''}</span>
+                </span>
+                <select
+                  class="select select-sm w-full"
+                  value={selectedVersion(f)}
+                  onchange={(e) => selectedVersions.set(f.Id, e.currentTarget.value)}
+                >
+                  {#each f.options as version}
+                    <option value={version}>
+                      {version === f.current
+                        ? m.softwareUpdate_version_current({ version })
+                        : version}
+                    </option>
+                  {/each}
+                </select>
+              </label>
+            {/each}
+          </div>
+        </div>
+      </div>
       <!-- Summary Information -->
       <UpdateSummary
         update={{
@@ -235,15 +376,27 @@
           },
           Organizations: filteredOrgs
         }}
-        presentAppTypes={data.applicationTypes.filter((at) => applicationTypeIds.includes(at.Id))}
+        presentAppTypes={data.applicationTypes.filter((at) => filteredAppTypeIds.has(at.Id))}
         productTypes={data.productTypes}
+        {excludedProductIds}
       >
         {#snippet actions()}
-          <SubmitButton
-            key="softwareUpdate_start"
-            icon={Icons.UpdateOn}
-            disabled={applicationTypeIds.length === 0 || products.length === 0}
-          />
+          <span class="flex flex-row items-center gap-x-3">
+            {#if excludedProductIds.size}
+              <button
+                type="button"
+                class="link link-hover text-sm"
+                onclick={() => excludedProductIds.clear()}
+              >
+                {m.softwareUpdate_excludedReset({ count: excludedProductIds.size })}
+              </button>
+            {/if}
+            <SubmitButton
+              key="softwareUpdate_start"
+              icon={Icons.UpdateOn}
+              disabled={products.length === 0}
+            />
+          </span>
         {/snippet}
       </UpdateSummary>
     </form>

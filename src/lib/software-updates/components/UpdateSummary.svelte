@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Prisma } from '@prisma/client';
   import type { Snippet } from 'svelte';
+  import type { SvelteSet } from 'svelte/reactivity';
   import DataDisplayBox from '$lib/components/settings/DataDisplayBox.svelte';
   import { getAppIcon, getProductIcon } from '$lib/icons';
   import IconContainer from '$lib/icons/IconContainer.svelte';
@@ -24,11 +25,23 @@
       }>
     >;
     actions?: Snippet;
+    /**
+     * When provided, each product gets a checkbox to include or exclude it.
+     * Excluded products stay listed (dimmed) so they can be included again.
+     */
+    excludedProductIds?: SvelteSet<string>;
   }
 
-  let { update, presentAppTypes, productTypes, actions }: Props = $props();
+  let { update, presentAppTypes, productTypes, actions, excludedProductIds }: Props = $props();
 
   const projects = $derived(update.Organizations.flatMap((o) => o.Projects));
+
+  // Projects with at least one product that will be updated
+  const includedProjectCount = $derived(
+    excludedProductIds
+      ? projects.filter((pj) => pj.Products.some((p) => !excludedProductIds.has(p.Id))).length
+      : projects.length
+  );
 
   const locale = $derived(getLocale());
 
@@ -72,8 +85,8 @@
     },
     {
       key: 'common_projects',
-      value: projects.length,
-      faint: !projects.length
+      value: includedProjectCount,
+      faint: !includedProjectCount
     },
     {
       key: 'products_title',
@@ -192,7 +205,29 @@
                     <ul>
                       {#each project.Products.toSorted( (a, b) => byName(productTypes.get(a.ProductDefinitionId), productTypes.get(b.ProductDefinitionId), locale) ) as product}
                         {@const pd = productTypes.get(product.ProductDefinitionId)}
-                        <li>
+                        {@const excluded = !!excludedProductIds?.has(product.Id)}
+                        <li
+                          class={[
+                            'flex flex-row flex-wrap items-center gap-x-1',
+                            excluded && 'opacity-50 line-through'
+                          ]}
+                        >
+                          {#if excludedProductIds}
+                            <input
+                              type="checkbox"
+                              class="checkbox checkbox-accent checkbox-xs"
+                              checked={!excluded}
+                              title={m.softwareUpdate_includeProduct()}
+                              aria-label={m.softwareUpdate_includeProduct()}
+                              onchange={(e) => {
+                                if (e.currentTarget.checked) {
+                                  excludedProductIds.delete(product.Id);
+                                } else {
+                                  excludedProductIds.add(product.Id);
+                                }
+                              }}
+                            />
+                          {/if}
                           {#if product.Status}
                             <span
                               class={[

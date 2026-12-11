@@ -213,6 +213,7 @@ export async function getProducts(
           Id: true,
           Name: true,
           TypeId: true,
+          Group: { select: { Id: true, Name: true } },
           Products: {
             where: updatableProductsFilter,
             select: {

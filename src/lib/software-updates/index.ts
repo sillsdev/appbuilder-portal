@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import * as v from 'valibot';
+import { compareVersions } from '$lib/projects/sort';
 import { UUIDSchema } from '$lib/valibot';
 
 export interface RebuildItem {
@@ -82,19 +83,6 @@ export type RebuildableProductsData = {
     select: {
       Id: true;
       Name: true;
-      Projects: {
-        select: {
-          Products: {
-            select: {
-              Id: true;
-              ProductDefinitionId: true;
-            };
-          };
-          Id: true;
-          Name: true;
-          TypeId: true;
-        };
-      };
     };
   }> & {
     Versions?: Prisma.SystemVersionsGetPayload<{
@@ -103,15 +91,112 @@ export type RebuildableProductsData = {
         Version: true;
       };
     }>[];
-    Projects: {
-      Products: {
+    Projects: (Prisma.ProjectsGetPayload<{
+      select: {
+        Id: true;
+        Name: true;
+        TypeId: true;
+        Group: { select: { Id: true; Name: true } };
+      };
+    }> & {
+      Products: (Prisma.ProductsGetPayload<{
+        select: {
+          Id: true;
+          ProductDefinitionId: true;
+        };
+      }> & {
         PreviousVersion: string | null;
         Version: string;
-      }[];
-    }[];
+      })[];
+    })[];
   })[];
   presentAppTypes: Set<number>;
 };
+
+type FilterableOrg = {
+  Projects: {
+    TypeId: number;
+    Group: { Id: number };
+    Products: { ProductDefinitionId: number; PreviousVersion: string | null; Version: string }[];
+  }[];
+};
+
+export interface UpdatableProductsFilter {
+  /** Application types to include */
+  applicationTypeIds: number[];
+  /** Project groups to leave out */
+  excludedGroupIds: Set<number>;
+  /** Product definitions to leave out */
+  excludedProductDefinitionIds: Set<number>;
+  /**
+   * Per application type: only include products whose current version is below this one.
+   * No entry means no version limit for that application type.
+   */
+  belowVersion: Map<number, string>;
+}
+
+/**
+ * Narrow the updatable products down to those matching the filters.
+ * Projects left with no products, and organizations left with no projects, are dropped.
+ */
+export function filterUpdatableOrgs<O extends FilterableOrg>(
+  organizations: O[],
+  filter: UpdatableProductsFilter
+): O[] {
+  return organizations
+    .map((o) => ({
+      ...o,
+      Projects: o.Projects.filter(
+        (pj) =>
+          filter.applicationTypeIds.includes(pj.TypeId) && !filter.excludedGroupIds.has(pj.Group.Id)
+      )
+        .map((pj) => {
+          const below = filter.belowVersion.get(pj.TypeId);
+          return {
+            ...pj,
+            Products: pj.Products.filter(
+              (p) =>
+                !filter.excludedProductDefinitionIds.has(p.ProductDefinitionId) &&
+                (below === undefined ||
+                  (!!p.PreviousVersion && compareVersions(p.PreviousVersion, below) < 0))
+            )
+          };
+        })
+        .filter((pj) => pj.Products.length)
+    }))
+    .filter((o) => o.Projects.length) as O[];
+}
+
+/**
+ * The versions to offer in the version filter for one application type:
+ * the current (target) version first, then every older version present, newest first.
+ * When organizations target different versions, the newest target counts as current.
+ */
+export function versionOptions(
+  organizations: FilterableOrg[],
+  applicationTypeId: number
+): { current: string | undefined; options: string[] } {
+  const products = organizations
+    .flatMap((o) => o.Projects)
+    .filter((pj) => pj.TypeId === applicationTypeId)
+    .flatMap((pj) => pj.Products);
+  const current = products
+    .map((p) => p.Version)
+    .sort((a, b) => compareVersions(b, a))
+    .at(0);
+  const previous = new Set(
+    products
+      .map((p) => p.PreviousVersion)
+      .filter((v): v is string => !!v && (!current || compareVersions(v, current) < 0))
+  );
+  return {
+    current,
+    options: [
+      ...(current ? [current] : []),
+      ...Array.from(previous).sort((a, b) => compareVersions(b, a))
+    ]
+  };
+}
 
 export const startFormSchema = v.object({
   comment: v.pipe(v.string(), v.minLength(1)),
