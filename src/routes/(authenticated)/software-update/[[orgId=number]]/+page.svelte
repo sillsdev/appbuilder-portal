@@ -188,11 +188,12 @@
       excludedProductDefinitionIds: productDefinitionSelection.unchecked(
         productDefinitions.map((pd) => pd.Id)
       ),
-      // Choosing the current version means no limit
+      // A stored version is always a limit, even if it has since become the current version
+      // (e.g. after an SSE update); choosing the current version in the dropdown stores nothing
       belowVersion: new Map(
         versionFilters.flatMap((f) => {
-          const version = selectedVersion(f);
-          return version && version !== f.current ? [[f.Id, version] as [number, string]] : [];
+          const version = selectedVersions.get(f.Id);
+          return version ? [[f.Id, version] as [number, string]] : [];
         })
       )
     }).map((o) => {
